@@ -22,6 +22,7 @@ import joblib
 import traceback
 from hdbscan import HDBSCAN
 from sklearn.pipeline import Pipeline
+import re
 from app.vi_cluster.scripts.consensusPurity import (
     calculate_purity_by_name,
     get_cluster_metrics,
@@ -29,6 +30,59 @@ from app.vi_cluster.scripts.consensusPurity import (
     plot_cluster_metrics,
     create_cluster_metrics_payload,
 )
+
+
+def find_column_by_target(
+    df: pd.DataFrame, target_name: str, alias_map: dict = None
+) -> str:
+    """
+    Searches a DataFrame for a specific target name using a predefined dictionary of aliases.
+    Returns the exact original column name string from the file.
+    """
+    # Define a default dictionary of target names and their possible variations
+    if alias_map is None:
+        alias_map = {
+            "dart_sample_id": [
+                "dart_sample_id",
+                "dart_sample",
+                "sample_id",
+                "dart_id",
+                "sample id",
+            ],
+            "reference": ["reference", "ref", "reference_id", "sample_reference"],
+            "variety": [
+                "variety",
+                "reference_variety",
+                "reference_id",
+                "sample_reference",
+            ],
+        }
+
+    # Normalize the target name to look it up in the map
+    key = target_name.strip().lower()
+
+    # Get the list of aliases for this target; fallback to the target name itself if not found
+    aliases = alias_map.get(key, [target_name])
+
+    # Search the DataFrame columns
+    for col in df.columns:
+        clean_col = str(col).strip().lower()
+        clean_col = re.sub(r"[\s\-]+", "_", clean_col)
+        clean_col = re.sub(r"[^a-z0-9_]", "", clean_col)
+
+        for alias in aliases:
+            clean_alias = str(alias).strip().lower()
+            clean_alias = re.sub(r"[\s\-]+", "_", clean_alias)
+            clean_alias = re.sub(r"[^a-z0-9_]", "", clean_alias)
+
+            # Check for a match
+            if clean_col == clean_alias or clean_alias in clean_col:
+                return col  # Returns the original column string from the Excel file
+
+    raise ValueError(
+        f"Could not find a match for target '{target_name}' using aliases: {aliases}"
+    )
+
 
 # from pca import run_pca_and_select_markers
 
@@ -104,7 +158,15 @@ from app.vi_cluster.scripts.consensusPurity import (
 
 
 def filterData(
-    countsFile, metaFile, minloci, minSample, refFilter=None, metaFilter=None
+    countsFile,
+    metaFile,
+    minloci,
+    minSample,
+    refFilter=None,
+    metaFilter=None,
+    pipeline="original",
+    # name_col="reference",
+    # sample_id_col='dart_sample_id'
 ):
     """
     Input the reformatted counts file and paired metadata file, filter out low quality samples/genes and then interpolate missing data
@@ -133,6 +195,19 @@ def filterData(
 
     # import sample metadata
     sampleMeta = pd.read_csv(metaFile)
+
+    match pipeline:
+        case "original":
+            sample_id_col = "short_name"
+            name_col = "reference"
+        case "consensus":
+            sample_id_col = find_column_by_target(sampleMeta, "dart_sample_id")
+            name_col = find_column_by_target(sampleMeta, "reference")
+        case "purity":
+            sample_id_col = find_column_by_target(sampleMeta, "dart_sample_id")
+            name_col = find_column_by_target(sampleMeta, "variety")
+        case _:
+            raise ValueError(f"Unknown pipeline.. {pipeline}")
 
     if metaFilter:
         logging.info(f"Filtering on {metaFilter}")
@@ -176,15 +251,15 @@ def filterData(
                 )
 
         # Keep only the columns in snpProportion that correspond to the filtered short_names
-        kept_short_names = set(sampleMeta["sample_id"].astype(str))
+        kept_short_names = set(sampleMeta[sample_id_col].astype(str))
         cols_to_keep = [
             col for col in snpProportion.columns if str(col) in kept_short_names
         ]
         snpProportion = snpProportion[cols_to_keep]
     # -------------------------------------------------------------
 
-    refRemove = sampleMeta[sampleMeta["reference"] == "REMOVE"][
-        "sample_id"
+    refRemove = sampleMeta[sampleMeta[name_col] == "REMOVE"][
+        sample_id_col
     ].values.astype("str")
 
     # optionally remove references above a divergence cutoff
@@ -194,18 +269,18 @@ def filterData(
         ].astype(
             "int"
         )  # all samples above cutoff
-        references = sampleMeta[(sampleMeta["reference"].notna())]["sample_id"].values
+        references = sampleMeta[(sampleMeta[name_col].notna())][sample_id_col].values
         refRemove = np.append(
             refRemove,
             sampleMeta[
-                sampleMeta["sample_id"].isin(np.intersect1d(divergent, references))
-            ]["sample_id"].values.astype("str"),
+                sampleMeta[sample_id_col].isin(np.intersect1d(divergent, references))
+            ][sample_id_col].values.astype("str"),
         )
 
     # Added errors="ignore" to prevent KeyErrors if reference columns were already dropped
     snpProportion = snpProportion.drop(refRemove, axis=1, errors="ignore")
     sampleMeta = sampleMeta.drop(
-        sampleMeta[sampleMeta["sample_id"].isin(refRemove.astype("int"))].index
+        sampleMeta[sampleMeta[sample_id_col].isin(refRemove.astype("int"))].index
     )
 
     snpProportionNoInterpolation = snpProportion.copy()
@@ -225,7 +300,13 @@ def filterData(
         pd.notna(snpProportion), snpProportion.mean(axis=1), axis="rows"
     )
 
-    return snpProportion, snpProportionNoInterpolation, sampleMeta
+    return (
+        snpProportion,
+        snpProportionNoInterpolation,
+        sampleMeta,
+        name_col,
+        sample_id_col,
+    )
 
 
 def updatedFilterData(countsFile, metaFile, minloci, minSample, refFilter=None):
@@ -522,6 +603,8 @@ def labelSamples(
     snpProportionNoInterpolation,
     parameterFile,
     probabilities=None,
+    sample_id_col="short_name",
+    name_col="reference",
 ):
     """
     Evaluate different cut height values for processing the dendrogram
@@ -538,7 +621,7 @@ def labelSamples(
     # consolidate outputs
     output = pd.DataFrame(embedding, columns=["embedding_X", "embedding_Y"])
     output["cluster"] = db_communities
-    output["sample_id"] = snpProportion.columns
+    output[sample_id_col] = snpProportion.columns
     output["probabilities"] = probabilities
     # if admixedCutoff:
     #     output["divergence"] = plot.homozygousDivergence(snpProportion)
@@ -562,6 +645,8 @@ def labelSamples(
             cutHeight,
             clusterNumber=cluster,
             admixedCutoff=admixedCutoff,
+            sample_id_col=sample_id_col,
+            name_col=name_col,
         )
         varietiesList = []
         for i in communities.astype("int"):
@@ -1238,6 +1323,9 @@ def calculate_purity(metadata_file, consensus_file, sample_file, selected_column
     logging.info(f"Loading metadata...")
     sampleMeta = pd.read_csv(metadata_file)  # Read the metadata file
 
+    sample_id_col = find_column_by_target(sampleMeta, "dart_sample_id")
+    name_col = find_column_by_target(sampleMeta, "variety")
+
     # sample_file = "./wheat_full/merged_genotypes_master.csv"
     # read the samples
     logging.info(f"Loading sample data...")
@@ -1260,16 +1348,16 @@ def calculate_purity(metadata_file, consensus_file, sample_file, selected_column
 
     geno_cols = genotype_matrix_t.columns.to_list()
     columns_to_keep = [
-        col for col in marker_cols if col != "sample_id" and col in geno_cols
+        col for col in marker_cols if col != sample_id_col and col in geno_cols
     ]
 
     genotype_matrix_filtered = genotype_matrix_t[columns_to_keep]
     logging.info(f"\t- Reducing Duplicates...")
-    meta_subset = sampleMeta[["sample_id", "reference"]].drop_duplicates(
-        subset=["sample_id"]
+    meta_subset = sampleMeta[[sample_id_col, name_col]].drop_duplicates(
+        subset=[sample_id_col]
     )
     # so that the merge functions properly...
-    meta_subset["sample_id"] = meta_subset["sample_id"].astype(str).str.strip()
+    meta_subset[sample_id_col] = meta_subset[sample_id_col].astype(str).str.strip()
 
     logging.info("\t- clustering...")
     CLUSTER_COL = "Majority_Class"
@@ -1293,8 +1381,8 @@ def calculate_purity(metadata_file, consensus_file, sample_file, selected_column
     # Build results DataFrame
     df_purity_scores = pd.DataFrame(
         {
-            "sample_id": genotype_matrix_filtered.index,
-            "Assigned Cluster": [
+            sample_id_col: genotype_matrix_filtered.index,
+            "Assigned Reference Variety": [
                 cluster_dict.get(int(cid)) for cid in best_consensus_ids
             ],
             "best_consensus_id": pd.Series(
@@ -1306,11 +1394,14 @@ def calculate_purity(metadata_file, consensus_file, sample_file, selected_column
 
     logging.info(f"Analysis Completed...")
     if selected_columns:
-        df_purity_scores["sample_id"] = df_purity_scores["sample_id"].astype(str)
-        sampleMeta["sample_id"] = sampleMeta["sample_id"].astype(str)
+        logging.info(f"Selected columns is: {selected_columns}")
+        logging.info(f"Metadata column options: {sampleMeta.columns}")
+        df_purity_scores[sample_id_col] = df_purity_scores[sample_id_col].astype(str)
+        sampleMeta[sample_id_col] = sampleMeta[sample_id_col].astype(str)
         filtered_meta = sampleMeta[selected_columns]
+        logging.info(f"Filtered cols: {filtered_meta.columns}")
         df_purity_scores_output = pd.merge(
-            df_purity_scores, filtered_meta, "left", on="sample_id"
+            df_purity_scores, filtered_meta, "left", on=sample_id_col
         )
         return df_purity_scores_output
 
@@ -1326,16 +1417,15 @@ def generate_consensus_sequences(
     pca_marker_percentage=0.9,
     metaFilter=None,
 ):
-    snpProportion, snpProportionNoInterpolation, sampleMeta = filterData(
-        counts_file,
-        metadata_file,
-        0.2,
-        0.2,
-        # metaFilter={  # variable
-        #     "sample_type": "Single",
-        #     "reference": {"not_null": True},
-        # },
-        metaFilter=metaFilter,
+    snpProportion, snpProportionNoInterpolation, sampleMeta, name_col, sample_id_col = (
+        filterData(
+            counts_file,
+            metadata_file,
+            0.2,
+            0.2,
+            metaFilter=metaFilter,
+            pipeline="consensus",
+        )
     )
     output_graphs = []
     logging.info(f"Total # of samples is: {snpProportion.shape[1]}")
@@ -1374,13 +1464,15 @@ def generate_consensus_sequences(
         parameterFile=None,
         # outputDir=outputDir,
         probabilities=hdbs.probabilities_,
+        sample_id_col=sample_id_col,
+        name_col=name_col,
     )
 
     logging.info("Generating output files")
 
     # Get the cluster metrics.. These should output entropy, purity
     # of the cluster or group assignments specifically.
-    group_assignments = output[["cluster", "sample_id", "variety"]]
+    group_assignments = output[["cluster", sample_id_col, "variety"]]
 
     # Remove the outlier group
     group_assignments.drop(
@@ -1388,14 +1480,14 @@ def generate_consensus_sequences(
         inplace=True,
     )
 
-    sampleMeta["sample_id"] = sampleMeta["sample_id"].astype(str)
+    sampleMeta[sample_id_col] = sampleMeta[sample_id_col].astype(str)
     group_to_cluster = pd.merge(
-        group_assignments[["sample_id", "cluster"]],
-        sampleMeta[["sample_id", "reference"]],
-        on="sample_id",
+        group_assignments[[sample_id_col, "cluster"]],
+        sampleMeta[[sample_id_col, name_col]],
+        on=sample_id_col,
         how="inner",  # 'inner' keeps only matching rows in both DataFrames
     )
-    group_to_cluster.rename(columns={"reference": "variety"}, inplace=True)
+    group_to_cluster.rename(columns={name_col: "variety"}, inplace=True)
     group_to_cluster["variety"].fillna("Group 0", inplace=True)
     total_class_counts = group_to_cluster["variety"].value_counts()
     cluster_metrics = get_cluster_metrics(group_to_cluster, total_class_counts)
@@ -1412,7 +1504,7 @@ def generate_consensus_sequences(
     df_geno_t = filtered_df.T
 
     # Map the cluster assignments to the index using the short_name
-    cluster_mapping = group_assignments.set_index("sample_id")["cluster"]
+    cluster_mapping = group_assignments.set_index(sample_id_col)["cluster"]
     df_geno_t["cluster"] = df_geno_t.index.map(cluster_mapping)
 
     # Group by cluster and calculate the mode
@@ -1428,7 +1520,7 @@ def generate_consensus_sequences(
         0, "Majority_Class", consensus_matrix_t.index.map(majority_map)
     )
 
-    cluster_map = group_assignments.set_index("sample_id")["cluster"].to_dict()
+    cluster_map = group_assignments.set_index(sample_id_col)["cluster"].to_dict()
     purity_results = []
 
     for line_id, raw_geno_values in df_geno_t.iterrows():
@@ -1448,7 +1540,7 @@ def generate_consensus_sequences(
         # Store the results
         purity_results.append(
             {
-                "sample_id": line_id,
+                sample_id_col: line_id,
                 "assigned_cluster": assigned_cluster,
                 "purity_pct": purity_pct,
             }
@@ -1456,73 +1548,6 @@ def generate_consensus_sequences(
 
     # 5. Convert back to a DataFrame
     df_purity_scores = pd.DataFrame(purity_results)
-    # genotypeMatrix = pd.read_csv(genotype_file, index_col="MarkerName", na_values=["-"])
-    # common_markers = genotypeMatrix.index.intersection(snpProportionPCA.index)
-    # filtered_df = genotypeMatrix.loc[common_markers]
-    # group_assignments = output[output["cluster"] != -1][
-    #     ["cluster", "sample_id", "variety"]
-    # ].copy()
-
-    # sampleMeta["sample_id"] = sampleMeta["sample_id"].astype(str)
-    # group_to_cluster = pd.merge(
-    #     group_assignments[["sample_id", "cluster"]],
-    #     sampleMeta[["sample_id", "reference"]],
-    #     on="sample_id",
-    #     how="inner",
-    # )
-    # group_to_cluster.rename(columns={"reference": "variety"}, inplace=True)
-    # group_to_cluster["variety"] = group_to_cluster["variety"].fillna("Group 0")
-
-    # total_class_counts = group_to_cluster["variety"].value_counts()
-    # cluster_metrics = get_cluster_metrics(group_to_cluster, total_class_counts)
-    # output_graphs.append(create_cluster_metrics_payload(cluster_metrics))
-
-    # # 4. Transpose and map clusters
-    # df_geno_t = filtered_df.T
-    # cluster_mapping = group_assignments.set_index("sample_id")["cluster"]
-    # df_geno_t["cluster"] = df_geno_t.index.map(cluster_mapping)
-
-    # # 5. Build consensus matrix (explicitly drop the cluster column before aggregating)
-    # geno_markers_only = df_geno_t.drop(columns="cluster")
-    # consensus_matrix_t = geno_markers_only.groupby(df_geno_t["cluster"]).agg(
-    #     lambda x: x.mode().iloc[0] if not x.mode().empty else np.nan
-    # )
-
-    # # Insert Majority Class mapping
-    # majority_map = cluster_metrics["Majority_Class"].to_dict()
-    # consensus_matrix_t.insert(
-    #     0, "Majority_Class", consensus_matrix_t.index.map(majority_map)
-    # )
-
-    # # 6. VECTORIZED PURITY CALCULATION (Replaces the slow .iterrows() loop)
-    # valid_mask = df_geno_t["cluster"].notna() & df_geno_t["cluster"].isin(
-    #     consensus_matrix_t.index
-    # )
-    # valid_df = df_geno_t[valid_mask]
-
-    # assigned_clusters = valid_df["cluster"]
-    # sample_matrix = valid_df.drop(columns="cluster").to_numpy()
-    # consensus_markers = consensus_matrix_t.drop(columns="Majority_Class")
-    # consensus_matrix_vals = consensus_markers.loc[assigned_clusters].to_numpy()
-
-    # # Perform vectorized element-wise comparison (ignoring NaNs)
-    # matches = sample_matrix == consensus_matrix_vals
-    # valid_comparisons = ~pd.isna(sample_matrix) & ~pd.isna(consensus_matrix_vals)
-
-    # match_counts = (matches & valid_comparisons).sum(axis=1)
-    # total_valid = valid_comparisons.sum(axis=1)
-    # purity_scores = np.where(
-    #     total_valid > 0, (match_counts / total_valid) * 100, np.nan
-    # )
-
-    # # Build result DataFrame directly
-    # df_purity_scores = pd.DataFrame(
-    #     {
-    #         "sample_id": valid_df.index,
-    #         "assigned_cluster": assigned_clusters.values,
-    #         "purity_pct": purity_scores,
-    #     }
-    # )
 
     return output_graphs, cluster_metrics, consensus_matrix_t, df_purity_scores
 

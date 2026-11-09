@@ -1,0 +1,39 @@
+services:
+  vista_backend:
+    build: /opt/seed-purity-dashboard/backend
+    container_name: vista_backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - /opt/seed-purity-dashboard/backend:/code
+    env_file:
+      - /opt/seed-purity-dashboard/.env
+    networks:
+      - ghost_network
+
+  vista_frontend:
+    build: /opt/seed-purity-dashboard/frontend
+    container_name: vista_frontend
+    ports:
+      - "5173:5173"
+    volumes:
+      - /opt/seed-purity-dashboard/frontend:/app
+      - /app/node_modules
+    environment:
+      - VITE_API_URL=http://localhost:8000
+    networks:
+      - ghost_network
+    depends_on:
+      - vista_backend
+
+# dash-app:
+#     build: /opt/seed-purity-dashboard/  # Path to Dockerfile directory, or use 'image:'
+#     container_name: vista
+#     restart: always
+#     env_file: /opt/seed-purity-dashboard/.env
+#     networks:
+#       - ghost_network
+
+networks:
+  ghost_network:
+    driver: bridge

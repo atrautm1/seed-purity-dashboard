@@ -410,33 +410,40 @@ async def run_purity_pipeline(
                 filter_options = {}
 
                 for col in df.columns:
-                    # Exclude key metrics and scores from being treated as categorical filters
-                    if col in [
-                        "Purity Index",
-                        "Purity Class",
-                        "Sample ID",
-                        "Sample_ID",
-                    ]:
+                    # Exclude key metrics, scores, and primary sample IDs from being treated as categorical filters
+                    if col in ["Purity Index", "Purity Class", "DArT Sample ID"]:
                         continue
 
-                    # Check if column is string, categorical, or low-cardinality integer/object
+                    # Check if the user explicitly selected this column on the frontend
+                    is_user_selected = selected_columns and col in selected_columns
+
+                    # Check if column is string, categorical, low-cardinality, or user-selected
                     is_categorical = (
-                        df[col].dtype == "object"
+                        is_user_selected
+                        or df[col].dtype == "object"
                         or pd.api.types.is_categorical_dtype(df[col])
                         or df[col].nunique() < 50
                     )
 
-                    # Ensure it's not a unique identifier (like every row having a distinct value) or a single constant
-                    if is_categorical and 1 < df[col].nunique() < len(df):
+                    # Ensure it's not a unique row identifier (where every single row has a distinct value)
+                    # Allow 1-value columns if the user explicitly selected them.
+                    valid_cardinality = is_user_selected or (
+                        0 < df[col].nunique() < len(df)
+                    )
+
+                    if is_categorical and valid_cardinality:
                         unique_vals = sorted(
                             [str(x) for x in df[col].dropna().unique()]
                         )
-                        categorical_columns.append(col)
-                        filter_options[col] = unique_vals
+                        if col not in categorical_columns:
+                            categorical_columns.append(col)
+                            filter_options[col] = unique_vals
                 target_logger.info(
                     "Pipeline execution completed successfully. Rendering dashboard..."
                 )
 
+                target_logger.info(f"Categorical columns: {categorical_columns}")
+                target_logger.info(f"Filter options: {filter_options}")
                 await asyncio.sleep(0.3)
 
                 return {

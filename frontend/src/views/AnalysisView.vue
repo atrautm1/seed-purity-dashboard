@@ -356,6 +356,40 @@
           <div class="flex justify-between items-center">
             <label
               class="block text-xs font-bold text-stone-700 uppercase tracking-wide"
+            >
+              {{ col }}
+            </label>
+            <span class="text-[10px] text-stone-400">
+              ({{ (activeFilters[col] || []).length }}/{{
+                filterOptionsMap[col]?.length || 0
+              }})
+            </span>
+          </div>
+
+          <div class="max-h-28 overflow-y-auto space-y-1 pr-1 text-xs">
+            <label
+              v-for="val in filterOptionsMap[col]"
+              :key="val"
+              class="flex items-center space-x-2 cursor-pointer hover:bg-stone-50 p-1 rounded"
+            >
+              <input
+                type="checkbox"
+                :value="val"
+                v-model="activeFilters[col]"
+                class="rounded border-stone-300 text-amber-600 focus:ring-amber-500"
+              />
+              <span class="text-stone-600 truncate">{{ val }}</span>
+            </label>
+          </div>
+        </div>
+        <!-- <div
+          v-for="col in detectedCategoricalCols"
+          :key="col"
+          class="space-y-1 pt-3 border-t border-stone-100"
+        >
+          <div class="flex justify-between items-center">
+            <label
+              class="block text-xs font-bold text-stone-700 uppercase tracking-wide"
               >{{ col }}</label
             >
             <span class="text-[10px] text-stone-400"
@@ -380,7 +414,7 @@
               <span class="text-stone-600 truncate">{{ val }}</span>
             </label>
           </div>
-        </div>
+        </div> -->
         <!-- Dynamic Category Filters -->
         <div>
           <label class="block text-xs font-semibold text-stone-600 mb-1"
@@ -532,12 +566,12 @@ import { apiFetch } from "@/utils/api";
 import Papa from "papaparse";
 
 const availableColumns = ref([]);
-const detectedCategoricalCols = ref(["Assigned Cluster", "reference"]);
+const detectedCategoricalCols = ref(["Assigned Reference Variety", "Variety"]);
 const loading = ref(false);
 const output = ref(null);
 const rawDataset = ref([]);
 const activeTab = ref("plots");
-const requiredColumns = ["sample_id", "reference"];
+const requiredColumns = ["DArT Sample ID", "Variety"];
 const fileError = ref(null);
 const downloaded = ref(false);
 
@@ -581,11 +615,114 @@ const purityColorsMap = {
   C: "#ff7f0e",
   D: "#d62728",
 };
+
 // Dynamic Schema State
-const filterOptionsMap = ref({});
+// const filterOptionsMap = ref({});
+
 const activeFilters = ref({});
-const xAxisCol = ref("reference");
-const colorCol = ref("Assigned Cluster");
+const xAxisCol = ref("Variety");
+const colorCol = ref("Assigned Reference Variety");
+
+// --- Populate Filter Options AND Default All to Selected ---
+// watch(
+//   rawDataset,
+//   (newData) => {
+//     if (!newData || newData.length === 0) {
+//       filterOptionsMap.value = {};
+//       activeFilters.value = {};
+//       return;
+//     }
+//     const optionsMap = {};
+//     const defaultFilters = {};
+
+//     detectedCategoricalCols.value.forEach((col) => {
+//       const uniqueVals = [
+//         ...new Set(
+//           newData
+//             .map((d) => d[col])
+//             .filter((v) => v !== undefined && v !== null && v !== ""),
+//         ),
+//       ].sort();
+
+//       optionsMap[col] = uniqueVals;
+
+//       // CRITICAL: Initialize activeFilters with a copy of ALL unique values so they start checked
+//       defaultFilters[col] = [...uniqueVals];
+//     });
+
+//     filterOptionsMap.value = optionsMap;
+//     activeFilters.value = defaultFilters;
+//   },
+//   { immediate: true },
+// );
+
+// --- 1. Stable Filter Options (Shows all unique values per column so items never vanish) ---
+const filterOptionsMap = computed(() => {
+  if (!rawDataset.value.length) return {};
+
+  const optionsMap = {};
+  detectedCategoricalCols.value.forEach((col) => {
+    const uniqueVals = [
+      ...new Set(
+        rawDataset.value
+          .map((d) => d[col])
+          .filter((v) => v !== undefined && v !== null && v !== "")
+          .map(String),
+      ),
+    ];
+    optionsMap[col] = uniqueVals.sort();
+  });
+  return optionsMap;
+});
+
+// --- 2. Reactive Dataset Filtering (Powers your graphs and summary tables) ---
+const filteredDataset = computed(() => {
+  if (!rawDataset.value.length) return [];
+
+  return rawDataset.value.filter((d) => {
+    for (const col of detectedCategoricalCols.value) {
+      const allowedValues = activeFilters.value[col];
+      // If the filter for this column exists and has items selected
+      if (allowedValues && allowedValues.length > 0) {
+        const val =
+          d[col] !== undefined && d[col] !== null ? String(d[col]) : "N/A";
+        if (!allowedValues.includes(val) && !allowedValues.includes(d[col])) {
+          return false;
+        }
+      }
+    }
+    return true;
+  });
+});
+
+// --- 3. Initialize All Checkboxes as Checked by Default on Load ---
+watch(
+  rawDataset,
+  (newData) => {
+    if (!newData || newData.length === 0) {
+      activeFilters.value = {};
+      return;
+    }
+    const defaultFilters = {};
+
+    detectedCategoricalCols.value.forEach((col) => {
+      const uniqueVals = [
+        ...new Set(
+          newData
+            .map((d) => d[col])
+            .filter((v) => v !== undefined && v !== null && v !== "")
+            .map(String),
+        ),
+      ].sort();
+
+      // Ensure all checkboxes start checked
+      defaultFilters[col] = [...uniqueVals];
+    });
+
+    activeFilters.value = defaultFilters;
+  },
+  { immediate: true },
+);
 
 const handleDownload = () => {
   setTimeout(() => {
@@ -616,7 +753,7 @@ const summaryTableData = computed(() => {
     const count = values.length;
     const mean = count ? values.reduce((a, b) => a + b, 0) / count : 0;
 
-    // Corrected Standard Deviation calculation
+    // Fixed Standard Deviation calculation syntax
     const stdDev =
       count > 1
         ? Math.sqrt(
@@ -652,17 +789,16 @@ const summaryTableData = computed(() => {
   });
 });
 
+// --- Active Dataset Filtering Logic ---
 // const filteredDataset = computed(() => {
 //   if (!rawDataset.value.length) return [];
 
 //   return rawDataset.value.filter((d) => {
-//     // Check every categorical column's active filters
 //     for (const col of detectedCategoricalCols.value) {
 //       const allowedValues = activeFilters.value[col];
-//       if (allowedValues) {
+//       if (allowedValues && allowedValues.length > 0) {
 //         const val =
 //           d[col] !== undefined && d[col] !== null ? String(d[col]) : "N/A";
-//         // If the row's value is not in the allowed checked list, filter it out
 //         if (!allowedValues.includes(val) && !allowedValues.includes(d[col])) {
 //           return false;
 //         }
@@ -672,32 +808,26 @@ const summaryTableData = computed(() => {
 //   });
 // });
 
-const filteredDataset = computed(() => {
-  return rawDataset.value;
-});
-
-// --- Simplified Plotly Chart Rendering Logic ---
+// --- Updated Plotly Chart Rendering Logic (Using filteredDataset) ---
 const renderCharts = async () => {
-  if (!rawDataset.value || rawDataset.value.length === 0) {
-    console.warn("renderCharts aborted: rawDataset is empty.");
+  if (!filteredDataset.value || filteredDataset.value.length === 0) {
+    console.warn("renderCharts aborted: filteredDataset is empty.");
     return;
   }
 
-  await nextTick(); // Ensure DOM containers are fully rendered
+  await nextTick();
 
   const boxEl = document.getElementById("box-plot-graph");
   if (!boxEl) {
     console.warn(
-      "renderCharts aborted: DOM element #box-plot-graph not found. Are you on the Plots tab?",
+      "renderCharts aborted: DOM element #box-plot-graph not found.",
     );
     return;
   }
 
-  console.log("Rendering graphs with dataset size:", rawDataset.value.length);
-
-  const palette = PALETTES.G10;
+  const palette = PALETTES[selectedPalette.value] || PALETTES.G10;
   const colorCategories = [
-    ...new Set(rawDataset.value.map((d) => d[colorCol.value])),
+    ...new Set(filteredDataset.value.map((d) => d[colorCol.value])),
   ];
   const colorMap = {};
   colorCategories.forEach((cat, idx) => {
@@ -706,7 +836,9 @@ const renderCharts = async () => {
 
   // 1. Box Plot
   const boxTraces = colorCategories.map((cat) => {
-    const subset = rawDataset.value.filter((d) => d[colorCol.value] === cat);
+    const subset = filteredDataset.value.filter(
+      (d) => d[colorCol.value] === cat,
+    );
     return {
       type: "box",
       x: subset.map((d) => d[xAxisCol.value]),
@@ -730,7 +862,7 @@ const renderCharts = async () => {
 
   // 2. Scatter Plot (Sample Volume vs Purity Pass Rate)
   const groupMap = {};
-  rawDataset.value.forEach((d) => {
+  filteredDataset.value.forEach((d) => {
     const xVal = d[xAxisCol.value] || "N/A";
     const cVal = d[colorCol.value] || "N/A";
     const key = `${xVal}___${cVal}`;
@@ -770,7 +902,9 @@ const renderCharts = async () => {
 
   // 3. Control Chart / Strip Plot
   const barnhartTraces = ["A", "B", "C", "D"].map((pClass) => {
-    const subset = rawDataset.value.filter((d) => d["Purity Class"] === pClass);
+    const subset = filteredDataset.value.filter(
+      (d) => d["Purity Class"] === pClass,
+    );
     return {
       type: "scatter",
       mode: "markers",
@@ -795,7 +929,7 @@ const renderCharts = async () => {
 
   // 4. Distribution Pie Chart
   const pieCounts = { A: 0, B: 0, C: 0, D: 0 };
-  rawDataset.value.forEach((d) => {
+  filteredDataset.value.forEach((d) => {
     if (d["Purity Class"]) pieCounts[d["Purity Class"]]++;
   });
 
@@ -831,22 +965,18 @@ function handleFileUpload(event, fileKey) {
   if (!file) return;
 
   if (fileKey === "metadata") {
-    // Reset previous errors
     fileError.value = null;
 
     Papa.parse(file, {
       header: true,
-      preview: 1, // Only read headers
+      preview: 1,
       complete: (results) => {
         const fields = results.meta.fields || [];
-
-        // Check which required columns are missing
         const missingColumns = requiredColumns.filter(
           (reqCol) => !fields.includes(reqCol),
         );
 
         if (missingColumns.length > 0) {
-          // Validation failed: alert user and clear file reference
           fileError.value = `The uploaded CSV is missing required columns.`;
           form.value.metadataFile = null;
           availableColumns.value = [];
@@ -855,13 +985,8 @@ function handleFileUpload(event, fileKey) {
           return;
         }
 
-        // Validation passed
         form.value.metadataFile = file;
-
-        // 1. Put ONLY required columns in the "included" box initially
         form.value.selectedMetadataColumns = [...requiredColumns];
-
-        // 2. Put all other columns in the "available" box
         availableColumns.value = fields.filter(
           (col) => !requiredColumns.includes(col),
         );
@@ -878,10 +1003,8 @@ function handleFileUpload(event, fileKey) {
   }
 }
 
-// Move column from Available -> Selected
 function deselectColumn(col) {
-  if (requiredColumns.includes(col)) return; // Prevent removing required columns
-
+  if (requiredColumns.includes(col)) return;
   form.value.selectedMetadataColumns =
     form.value.selectedMetadataColumns.filter((c) => c !== col);
   availableColumns.value.push(col);
@@ -893,7 +1016,6 @@ function selectColumn(col) {
 }
 
 async function runPurityPipeline() {
-  // Guard clause to ensure files exist before triggering upload pipeline
   if (
     !form.value.metadataFile ||
     !form.value.consensusFile ||
@@ -905,7 +1027,6 @@ async function runPurityPipeline() {
   downloaded.value = false;
   loading.value = true;
 
-  // Initialize output state so logs start empty and status shows running
   output.value = {
     status: "running",
     logs: "",
@@ -934,20 +1055,14 @@ async function runPurityPipeline() {
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
-    let buffer = ""; // Buffer to catch partial chunks
+    let buffer = "";
 
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
 
-      // Append incoming chunk to the buffer
       buffer += decoder.decode(value, { stream: true });
-
-      // Split by newline
       const lines = buffer.split("\n");
-
-      // Keep the last element in the buffer if it's an incomplete line;
-      // process all preceding fully-formed lines.
       buffer = lines.pop();
 
       for (const line of lines) {
@@ -962,21 +1077,27 @@ async function runPurityPipeline() {
             output.value.status = packet.status;
             output.value.parameters_used = packet.parameters_used;
             output.value.download_url = packet.download_url;
-            // Direct assignment because backend sends to_dict(orient="records")
+
+            output.value.categorical_columns = packet.categorical_columns || [];
+            output.value.logs += `[INFO] categorical columns is: ${packet.categorical_columns}`;
+
             rawDataset.value = Array.isArray(packet.graphs)
               ? packet.graphs
               : [];
 
-            console.log(
-              "Data successfully loaded. Rows received:",
-              rawDataset.value.length,
-            );
+            const defaultCols = ["Assigned Reference Variety", "Variety"];
+            const dynamicCols =
+              packet.categorical_columns ||
+              form.value.selectedMetadataColumns ||
+              [];
 
-            // Hardcode or set default axes for testing graphs
-            xAxisCol.value = "reference";
-            colorCol.value = "Assigned Cluster";
+            detectedCategoricalCols.value = [
+              ...new Set([...defaultCols, ...dynamicCols]),
+            ];
 
-            // Render charts immediately once data is loaded
+            xAxisCol.value = "Variety";
+            colorCol.value = "Assigned Reference Variety";
+
             await nextTick();
             renderCharts();
           }
@@ -994,26 +1115,26 @@ async function runPurityPipeline() {
   }
 }
 
-// Existing watch for general dropdowns, data updates, and tab switches
+// Watchers for general configs and tab switches
 watch(
-  [rawDataset, xAxisCol, colorCol, pointsMode, selectedPalette, activeTab],
+  [filteredDataset, xAxisCol, colorCol, pointsMode, selectedPalette, activeTab],
   async () => {
-    if (rawDataset.value.length > 0 && activeTab.value === "plots") {
+    if (filteredDataset.value.length > 0 && activeTab.value === "plots") {
       await nextTick();
       renderCharts();
     }
   },
 );
 
-// 2. Separate deep watch specifically for checkbox filter toggles
+// Deep watch for active checkboxes / filter changes
 watch(
   activeFilters,
   async () => {
-    if (rawDataset.value.length > 0 && activeTab.value === "plots") {
+    if (filteredDataset.value.length > 0 && activeTab.value === "plots") {
       await nextTick();
       renderCharts();
     }
   },
-  { deep: true }, // Crucial for detecting inner checkbox array changes
+  { deep: true },
 );
 </script>

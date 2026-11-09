@@ -122,6 +122,8 @@ def labelHCLandrace(
     clusterNumber=0,
     admixedCutoff=None,
     newVariety=True,
+    sample_id_col="short_name",
+    name_col="reference",
 ):
     """
     Take a dendrogram and label samples that match a reference variety, otherwise label as admixed or a new variety
@@ -134,7 +136,7 @@ def labelHCLandrace(
         sampleMeta: metadata paired with genotyping data
         admixedCutoff: divergence cutoff to differentiate between admixtures and non reference varieties
     """
-    references = sampleMeta[(sampleMeta["reference"].notna())]
+    references = sampleMeta[(sampleMeta[name_col].notna())]
     subClusterNumber = np.zeros(len(Y_cluster) + 1)  # zero is admixed
     subClusterNames = [["Admixed"]]
     counter = 0
@@ -145,12 +147,12 @@ def labelHCLandrace(
         shortName = clusterSubset.columns[sampleIndex][
             np.isin(
                 clusterSubset.columns[sampleIndex],
-                references["short_name"].values.astype("str"),
+                references[sample_id_col].values.astype("str"),
             )
         ]
         refInSubCluster = np.unique(
-            sampleMeta[sampleMeta["short_name"].isin(shortName.astype("int"))][
-                "reference"
+            sampleMeta[sampleMeta[sample_id_col].isin(shortName.astype("int"))][
+                name_col
             ]
         )
 
