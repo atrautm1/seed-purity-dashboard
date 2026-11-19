@@ -1413,7 +1413,7 @@ def calculate_purity(metadata_file, consensus_file, sample_file, selected_column
         is_blank_ref = ref == ""
 
         conditions = [
-            (~is_blank_v) & is_blank_ref,
+            is_blank_v & (~is_blank_ref),
             is_blank_v & is_blank_ref,
             v == ref,
         ]
