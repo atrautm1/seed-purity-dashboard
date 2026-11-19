@@ -52,7 +52,7 @@ def create_pipeline_zip(cluster_df, consensus_df, df_purity_scores) -> str:
         zip_file.writestr("cluster_metrics.csv", cluster_csv)
 
         # 2. Add Consensus Sequences CSV from DataFrame
-        consensus_csv = consensus_df.to_csv(index=False)
+        consensus_csv = consensus_df.to_csv()
         zip_file.writestr("consensus_sequences.csv", consensus_csv)
 
         df_purity_csv = df_purity_scores.to_csv(index=False)

@@ -1378,6 +1378,9 @@ def calculate_purity(metadata_file, consensus_file, sample_file, selected_column
     best_purities = np.max(purity_matrix, axis=1)
     best_consensus_ids = consensus_df.index[best_match_indices]
 
+    def clean_series(s: pd.Series) -> pd.Series:
+        return s.fillna("").astype(str).str.strip().str.casefold()
+
     # Build results DataFrame
     df_purity_scores = pd.DataFrame(
         {
@@ -1402,6 +1405,27 @@ def calculate_purity(metadata_file, consensus_file, sample_file, selected_column
         logging.info(f"Filtered cols: {filtered_meta.columns}")
         df_purity_scores_output = pd.merge(
             df_purity_scores, filtered_meta, "left", on=sample_id_col
+        )
+        v = clean_series(df_purity_scores_output["Variety"])
+        ref = clean_series(df_purity_scores_output["Assigned Reference Variety"])
+
+        is_blank_v = v == ""
+        is_blank_ref = ref == ""
+
+        conditions = [
+            (~is_blank_v) & is_blank_ref,
+            is_blank_v & is_blank_ref,
+            v == ref,
+        ]
+
+        choices = [
+            "Predicted",
+            "Both Blank",
+            "Match",
+        ]
+
+        df_purity_scores_output["Match Status"] = np.select(
+            conditions, choices, default="Non-Match"
         )
         return df_purity_scores_output
 
@@ -1519,6 +1543,8 @@ def generate_consensus_sequences(
     consensus_matrix_t.insert(
         0, "Majority_Class", consensus_matrix_t.index.map(majority_map)
     )
+
+    logging.info(consensus_matrix_t.head())
 
     cluster_map = group_assignments.set_index(sample_id_col)["cluster"].to_dict()
     purity_results = []
