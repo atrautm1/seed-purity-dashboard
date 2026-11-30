@@ -353,17 +353,28 @@
           :key="col"
           class="space-y-1 pt-3 border-t border-stone-100"
         >
-          <div class="flex justify-between items-center">
+          <div class="flex justify-between items-center gap-2">
             <label
-              class="block text-xs font-bold text-stone-700 uppercase tracking-wide"
+              class="block text-xs font-bold text-stone-700 uppercase tracking-wide truncate"
             >
               {{ col }}
             </label>
-            <span class="text-[10px] text-stone-400">
-              ({{ (activeFilters[col] || []).length }}/{{
-                filterOptionsMap[col]?.length || 0
-              }})
-            </span>
+
+            <div class="flex items-center space-x-2 shrink-0">
+              <button
+                type="button"
+                @click="toggleAllForCol(col)"
+                class="text-[11px] font-medium text-amber-700 hover:text-amber-800 underline cursor-pointer"
+              >
+                {{ areAllSelected(col) ? "Deselect all" : "Select all" }}
+              </button>
+
+              <span class="text-[10px] text-stone-400">
+                ({{ selectedCount(col) }}/{{
+                  filterOptionsMap[col]?.length || 0
+                }})
+              </span>
+            </div>
           </div>
 
           <div class="max-h-28 overflow-y-auto space-y-1 pr-1 text-xs">
@@ -390,13 +401,14 @@
           <div class="flex justify-between items-center">
             <label
               class="block text-xs font-bold text-stone-700 uppercase tracking-wide"
-              >{{ col }}</label
             >
-            <span class="text-[10px] text-stone-400"
-              >({{ (activeFilters[col] || []).length }}/{{
+              {{ col }}
+            </label>
+            <span class="text-[10px] text-stone-400">
+              ({{ (activeFilters[col] || []).length }}/{{
                 filterOptionsMap[col]?.length || 0
-              }})</span
-            >
+              }})
+            </span>
           </div>
 
           <div class="max-h-28 overflow-y-auto space-y-1 pr-1 text-xs">
@@ -586,19 +598,19 @@ const form = ref({
 const pointsMode = ref("outliers");
 const selectedPalette = ref("G10");
 
-const categoricalCols = [
-  "Assigned Cluster",
-  "Best Consensus ID",
-  "Reference",
-  "Seed Class",
-  "Sample Type",
-  "Prediction Type",
-  "Study",
-  "Year",
-  "Tissue",
-  "Provider",
-  "Product Type",
-];
+// const categoricalCols = [
+//   "Assigned Cluster",
+//   "Best Consensus ID",
+//   "Reference",
+//   "Seed Class",
+//   "Sample Type",
+//   "Prediction Type",
+//   "Study",
+//   "Year",
+//   "Tissue",
+//   "Provider",
+//   "Product Type",
+// ];
 
 // Palettes Configuration
 const PALETTES = {
@@ -657,72 +669,140 @@ const colorCol = ref("Assigned Reference Variety");
 // );
 
 // --- 1. Stable Filter Options (Shows all unique values per column so items never vanish) ---
-const filterOptionsMap = computed(() => {
-  if (!rawDataset.value.length) return {};
+// const filterOptionsMap = computed(() => {
+//   if (!rawDataset.value.length) return {};
 
-  const optionsMap = {};
-  detectedCategoricalCols.value.forEach((col) => {
-    const uniqueVals = [
-      ...new Set(
-        rawDataset.value
-          .map((d) => d[col])
-          .filter((v) => v !== undefined && v !== null && v !== "")
-          .map(String),
-      ),
-    ];
-    optionsMap[col] = uniqueVals.sort();
-  });
-  return optionsMap;
-});
+//   const optionsMap = {};
+//   detectedCategoricalCols.value.forEach((col) => {
+//     const uniqueVals = [
+//       ...new Set(
+//         rawDataset.value
+//           .map((d) => d[col])
+//           .filter((v) => v !== undefined && v !== null && v !== "")
+//           .map(String),
+//       ),
+//     ];
+//     optionsMap[col] = uniqueVals.sort();
+//   });
+//   return optionsMap;
+// });
 
-// --- 2. Reactive Dataset Filtering (Powers your graphs and summary tables) ---
-const filteredDataset = computed(() => {
-  if (!rawDataset.value.length) return [];
+// // --- 2. Reactive Dataset Filtering (Powers your graphs and summary tables) ---
+// const filteredDataset = computed(() => {
+//   if (!rawDataset.value.length) return [];
 
-  return rawDataset.value.filter((d) => {
-    for (const col of detectedCategoricalCols.value) {
-      const allowedValues = activeFilters.value[col];
-      // If the filter for this column exists and has items selected
-      if (allowedValues && allowedValues.length > 0) {
-        const val =
-          d[col] !== undefined && d[col] !== null ? String(d[col]) : "N/A";
-        if (!allowedValues.includes(val) && !allowedValues.includes(d[col])) {
-          return false;
-        }
-      }
-    }
-    return true;
-  });
-});
+//   return rawDataset.value.filter((d) => {
+//     for (const col of detectedCategoricalCols.value) {
+//       const allowedValues = activeFilters.value[col];
+//       // If the filter for this column exists and has items selected
+//       if (allowedValues && allowedValues.length > 0) {
+//         const val =
+//           d[col] !== undefined && d[col] !== null ? String(d[col]) : "N/A";
+//         if (!allowedValues.includes(val) && !allowedValues.includes(d[col])) {
+//           return false;
+//         }
+//       }
+//     }
+//     return true;
+//   });
+// });
 
 // --- 3. Initialize All Checkboxes as Checked by Default on Load ---
-watch(
-  rawDataset,
-  (newData) => {
-    if (!newData || newData.length === 0) {
-      activeFilters.value = {};
-      return;
+// watch(
+//   rawDataset,
+//   (newData) => {
+//     if (!newData || newData.length === 0) {
+//       activeFilters.value = {};
+//       return;
+//     }
+//     const defaultFilters = {};
+
+//     detectedCategoricalCols.value.forEach((col) => {
+//       const uniqueVals = [
+//         ...new Set(
+//           newData
+//             .map((d) => d[col])
+//             .filter((v) => v !== undefined && v !== null && v !== "")
+//             .map(String),
+//         ),
+//       ].sort();
+
+//       // Ensure all checkboxes start checked
+//       defaultFilters[col] = [...uniqueVals];
+//     });
+
+//     activeFilters.value = defaultFilters;
+//   },
+//   { immediate: true },
+// );
+
+const BLANK = "(blank)";
+const cellVal = (row, col) => {
+  const v = row[col];
+  return v === undefined || v === null || v === "" ? BLANK : String(v);
+};
+
+// Does a row pass all filters, optionally ignoring one column?
+const rowPasses = (row, skipCol = null) =>
+  detectedCategoricalCols.value.every((col) => {
+    if (col === skipCol) return true;
+    const selected = activeFilters.value[col];
+    if (!selected) return true; // not initialised yet
+    return selected.includes(cellVal(row, col));
+  });
+
+// Rows that pass everything -> charts and summary table
+const filteredDataset = computed(() =>
+  rawDataset.value.filter((row) => rowPasses(row)),
+);
+
+// Options per column, based on rows passing all OTHER filters
+const filterOptionsMap = computed(() => {
+  const map = {};
+  for (const col of detectedCategoricalCols.value) {
+    const vals = new Set();
+    for (const row of rawDataset.value) {
+      if (rowPasses(row, col)) vals.add(cellVal(row, col));
     }
-    const defaultFilters = {};
+    map[col] = [...vals].sort();
+  }
+  return map;
+});
 
-    detectedCategoricalCols.value.forEach((col) => {
-      const uniqueVals = [
-        ...new Set(
-          newData
-            .map((d) => d[col])
-            .filter((v) => v !== undefined && v !== null && v !== "")
-            .map(String),
-        ),
-      ].sort();
-
-      // Ensure all checkboxes start checked
-      defaultFilters[col] = [...uniqueVals];
-    });
-
-    activeFilters.value = defaultFilters;
+// Initialise: everything checked when data or columns change
+watch(
+  [rawDataset, detectedCategoricalCols],
+  ([data, cols]) => {
+    const defaults = {};
+    for (const col of cols) {
+      defaults[col] = [...new Set(data.map((r) => cellVal(r, col)))].sort();
+    }
+    activeFilters.value = defaults;
   },
   { immediate: true },
 );
+
+// Operate only on the currently visible options
+function areAllSelected(col) {
+  const options = filterOptionsMap.value[col] || [];
+  const selected = activeFilters.value[col] || [];
+  return options.length > 0 && options.every((o) => selected.includes(o));
+}
+
+function toggleAllForCol(col) {
+  const options = filterOptionsMap.value[col] || [];
+  const current = activeFilters.value[col] || [];
+  activeFilters.value[col] = areAllSelected(col)
+    ? current.filter((v) => !options.includes(v)) // deselect visible
+    : [...new Set([...current, ...options])]; // select visible
+}
+
+// For the "(x/y)" counter
+function selectedCount(col) {
+  const options = filterOptionsMap.value[col] || [];
+  return (activeFilters.value[col] || []).filter((v) => options.includes(v))
+    .length;
+}
 
 const handleDownload = () => {
   setTimeout(() => {
@@ -810,18 +890,26 @@ const summaryTableData = computed(() => {
 
 // --- Updated Plotly Chart Rendering Logic (Using filteredDataset) ---
 const renderCharts = async () => {
-  if (!filteredDataset.value || filteredDataset.value.length === 0) {
-    console.warn("renderCharts aborted: filteredDataset is empty.");
-    return;
-  }
+  // if (!filteredDataset.value || filteredDataset.value.length === 0) {
+  //   console.warn("renderCharts aborted: filteredDataset is empty.");
+  //   return;
+  // }
 
+  // await nextTick();
+
+  // const boxEl = document.getElementById("box-plot-graph");
+  // if (!boxEl) {
+  //   console.warn(
+  //     "renderCharts aborted: DOM element #box-plot-graph not found.",
+  //   );
+  //   return;
+  // }
   await nextTick();
-
-  const boxEl = document.getElementById("box-plot-graph");
-  if (!boxEl) {
-    console.warn(
-      "renderCharts aborted: DOM element #box-plot-graph not found.",
-    );
+  if (!filteredDataset.value.length) {
+    GRAPH_IDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) Plotly.purge(el);
+    });
     return;
   }
 
@@ -1015,6 +1103,21 @@ function selectColumn(col) {
   form.value.selectedMetadataColumns.push(col);
 }
 
+// function areAllSelected(col) {
+//   const options = filterOptionsMap[col] || [];
+//   const selected = activeFilters[col] || [];
+//   return options.length > 0 && selected.length === options.length;
+// }
+
+// function toggleAllForCol(col) {
+//   const options = filterOptionsMap[col] || [];
+//   if (areAllSelected(col)) {
+//     activeFilters[col] = [];
+//   } else {
+//     activeFilters[col] = [...options];
+//   }
+// }
+
 async function runPurityPipeline() {
   if (
     !form.value.metadataFile ||
@@ -1115,16 +1218,16 @@ async function runPurityPipeline() {
   }
 }
 
-// Watchers for general configs and tab switches
-watch(
-  [filteredDataset, xAxisCol, colorCol, pointsMode, selectedPalette, activeTab],
-  async () => {
-    if (filteredDataset.value.length > 0 && activeTab.value === "plots") {
-      await nextTick();
-      renderCharts();
-    }
-  },
-);
+// // Watchers for general configs and tab switches
+// watch(
+//   [filteredDataset, xAxisCol, colorCol, pointsMode, selectedPalette, activeTab],
+//   async () => {
+//     if (filteredDataset.value.length > 0 && activeTab.value === "plots") {
+//       await nextTick();
+//       renderCharts();
+//     }
+//   },
+// );
 
 // Deep watch for active checkboxes / filter changes
 watch(
@@ -1137,4 +1240,16 @@ watch(
   },
   { deep: true },
 );
+
+// watch(
+//   [detectedCategoricalCols, filterOptionsMap],
+//   ([cols = [], optionsMap = {}]) => {
+//     for (const col of cols) {
+//       if (!Array.isArray(activeFilters[col])) {
+//         activeFilters[col] = [...(optionsMap[col] || [])];
+//       }
+//     }
+//   },
+//   { immediate: true, deep: true },
+// );
 </script>

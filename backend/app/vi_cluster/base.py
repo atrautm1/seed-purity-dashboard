@@ -1427,6 +1427,13 @@ def calculate_purity(metadata_file, consensus_file, sample_file, selected_column
         df_purity_scores_output["Match Status"] = np.select(
             conditions, choices, default="Non-Match"
         )
+
+        df_purity_scores_output["Variety"] = df_purity_scores_output["Variety"].astype(
+            object
+        )
+        df_purity_scores_output.loc[
+            df_purity_scores_output["Match Status"] == "Predicted", "Variety"
+        ] = "NA"
         return df_purity_scores_output
 
     return df_purity_scores
