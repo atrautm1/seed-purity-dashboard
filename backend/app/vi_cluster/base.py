@@ -29,6 +29,7 @@ from app.vi_cluster.scripts.consensusPurity import (
     calculate_purity_matrix,
     plot_cluster_metrics,
     create_cluster_metrics_payload,
+    build_consensus_heatmaps,
 )
 
 
@@ -82,79 +83,6 @@ def find_column_by_target(
     raise ValueError(
         f"Could not find a match for target '{target_name}' using aliases: {aliases}"
     )
-
-
-# from pca import run_pca_and_select_markers
-
-
-# def filterData(countsFile, metaFile, minloci, minSample, refFilter=None):
-#     """
-#     Input the reformatted counts file and paired metadata file, filter out low quality samples/genes and then interpolate missing data
-
-#     Args:
-#         countsFile: path to reformatted counts file
-#         metaFile: path to the metadata file paired with the countsFile
-#         minSample: samples must be missing counts data from less than X proportion of markers
-#         minloci: markers must be have counts data from more than than Y proportion of samples
-#         refFilter: (optional) remove references with a divergence score above this value
-#     """
-#     # import counts data
-#     counts = pd.read_csv(countsFile, index_col="MarkerName")
-#     snpProportion = (
-#         counts.groupby(["MarkerName"]).first() / counts.groupby(["MarkerName"]).sum()
-#     )  # if the count for both SNPs are zero --> NaN
-
-#     # check that all marker names are unique
-#     marker, markerCount = np.unique(counts.index, return_counts=True)
-#     if len(np.where(markerCount > 2)[0]) > 0:
-#         raise ValueError(
-#             "More than two rows with the same marker name, please differentiate marker names in the count file"
-#         )
-
-#     # import sample metadata
-#     sampleMeta = pd.read_csv(metaFile)
-#     refRemove = sampleMeta[sampleMeta["reference"] == "REMOVE"][
-#         "short_name"
-#     ].values.astype("str")
-
-#     # optionally remove references above a divergence cutoff
-#     if refFilter:
-#         divergent = snpProportion.columns[
-#             plot.homozygousDivergence(snpProportion) > refFilter
-#         ].astype(
-#             "int"
-#         )  # all samples above cutoff
-#         references = sampleMeta[(sampleMeta["reference"].notna())]["short_name"].values
-#         refRemove = np.append(
-#             refRemove,
-#             sampleMeta[
-#                 sampleMeta["short_name"].isin(np.intersect1d(divergent, references))
-#             ]["short_name"].values.astype("str"),
-#         )
-
-#     snpProportion = snpProportion.drop(refRemove, axis=1)
-#     sampleMeta = sampleMeta.drop(
-#         sampleMeta[sampleMeta["short_name"].isin(refRemove.astype("int"))].index
-#     )
-
-#     snpProportionNoInterpolation = snpProportion.copy()
-
-#     # filter snpProportion for samples and genes with too many NaN
-#     snpProportion = snpProportion[
-#         snpProportion.isna().sum(axis=1) < (minloci * snpProportion.shape[1])
-#     ]  # remove genes
-#     snpProportion = snpProportion.drop(
-#         columns=snpProportion.columns[
-#             snpProportion.isna().sum(axis=0) > (minSample * snpProportion.shape[0])
-#         ]
-#     )  # remove samples
-
-#     # interpolate NaN using gene average
-#     snpProportion = snpProportion.where(
-#         pd.notna(snpProportion), snpProportion.mean(axis=1), axis="rows"
-#     )
-
-#     return snpProportion, snpProportionNoInterpolation, sampleMeta
 
 
 def filterData(
@@ -1459,7 +1387,8 @@ def generate_consensus_sequences(
         )
     )
     output_graphs = []
-    logging.info(f"Total # of samples is: {snpProportion.shape[1]}")
+    logging.info(f"Total # of samples from Metadata is: {sampleMeta.shape[0]}")
+    logging.info(f"Total # of samples with Counts is: {snpProportion.shape[1]}")
     logging.info(f"Initial # of markers is: {snpProportion.shape[0]}")
 
     snpProportionPCA, pca, pca_graph = run_pca_and_select_markers(
@@ -1520,7 +1449,11 @@ def generate_consensus_sequences(
     )
     group_to_cluster.rename(columns={name_col: "variety"}, inplace=True)
     group_to_cluster["variety"].fillna("Group 0", inplace=True)
-    total_class_counts = group_to_cluster["variety"].value_counts()
+    meta_varieties = (
+        sampleMeta[name_col].replace(r"^\s*$", np.nan, regex=True).fillna("Group 0")
+    )
+    total_class_counts = meta_varieties.value_counts()
+    # total_class_counts = group_to_cluster["variety"].value_counts()
     cluster_metrics = get_cluster_metrics(group_to_cluster, total_class_counts)
 
     output_graphs.append(create_cluster_metrics_payload(cluster_metrics))
@@ -1582,7 +1515,22 @@ def generate_consensus_sequences(
     # 5. Convert back to a DataFrame
     df_purity_scores = pd.DataFrame(purity_results)
 
-    return output_graphs, cluster_metrics, consensus_matrix_t, df_purity_scores
+    logging.info("Creating Heatmaps")
+    heatmaps = build_consensus_heatmaps(
+        df_geno_t=df_geno_t,
+        consensus_matrix_t=consensus_matrix_t,
+        group_assignments=group_assignments,
+        sample_id_col=sample_id_col,
+        metadata_df=sampleMeta,
+    )
+    logging.info("Heatmaps Created")
+    return (
+        output_graphs,
+        cluster_metrics,
+        consensus_matrix_t,
+        df_purity_scores,
+        heatmaps,
+    )
 
 
 if __name__ == "__main__":

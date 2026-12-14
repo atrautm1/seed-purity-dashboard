@@ -21,6 +21,8 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 import jwt  # PyJWT import
 from pydantic import BaseModel
 import numpy as np
+import re
+import matplotlib.pyplot as plt
 
 app = FastAPI()
 logger = logging.getLogger("consensus")
@@ -35,11 +37,74 @@ os.makedirs(SAMPLE_DIR, exist_ok=True)
 STALE_FILE_TIME = 24 * 60 * 60
 
 
-def create_pipeline_zip(cluster_df, consensus_df, df_purity_scores) -> str:
+def _sanitize_zip_name(name: object) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", str(name)).strip("_")
+
+
+# def create_pipeline_zip(
+#     cluster_df,
+#     consensus_df,
+#     df_purity_scores,
+#     figures: dict[object, plt.Figure] | None = None,
+#     dpi: int = 150,
+# ) -> str:
+#     """
+#     Zips multiple dataframes and optional Matplotlib consensus heatmap PNGs together.
+#     Returns the file path of the created zip archive.
+#     """
+#     os.makedirs(OUTPUT_DIR, exist_ok=True)
+#     job_id = uuid.uuid4().hex[:10]
+#     zip_filename = f"consensus_results_{job_id}.zip"
+#     zip_filepath = os.path.join(OUTPUT_DIR, zip_filename)
+
+#     with zipfile.ZipFile(
+#         zip_filepath, "w", compression=zipfile.ZIP_DEFLATED
+#     ) as zip_file:
+#         # 1. Add Cluster Metrics CSV from DataFrame
+#         cluster_csv = cluster_df.to_csv(index=False)
+#         zip_file.writestr("cluster_metrics.csv", cluster_csv)
+
+#         # 2. Add Consensus Sequences CSV from DataFrame
+#         consensus_csv = consensus_df.to_csv()
+#         zip_file.writestr("consensus_sequences.csv", consensus_csv)
+
+#         # 3. Add Purity Scores CSV from DataFrame
+#         df_purity_csv = df_purity_scores.to_csv(index=False)
+#         zip_file.writestr("df_purity_scores.csv", df_purity_csv)
+
+#         # 4. Add Matplotlib Heatmap PNGs directly from memory buffers
+#         if figures:
+#             for cluster_id, fig in figures.items():
+#                 safe_id = _sanitize_zip_name(cluster_id)
+#                 buf = io.BytesIO()
+#                 try:
+#                     fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight")
+#                     buf.seek(0)
+#                     zip_file.writestr(
+#                         f"heatmaps/heatmap_cluster_{safe_id}.png",
+#                         buf.getvalue(),
+#                     )
+#                 finally:
+#                     buf.close()
+#                     plt.close(fig)
+
+#     return zip_filename
+
+
+def create_pipeline_zip(
+    cluster_df,
+    consensus_df,
+    df_purity_scores,
+    figures: dict[object, plt.Figure] | None = None,
+    logs: list[str] | None = None,
+    dpi: int = 150,
+) -> str:
     """
-    Zips multiple dataframes, logs, or text files together.
-    Returns the file path of the created zip archive.
+    Zips multiple dataframes, optional Matplotlib consensus heatmap PNGs,
+    and optional run logs together.
+    Returns the filename of the created zip archive.
     """
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
     job_id = uuid.uuid4().hex[:10]
     zip_filename = f"consensus_results_{job_id}.zip"
     zip_filepath = os.path.join(OUTPUT_DIR, zip_filename)
@@ -55,16 +120,38 @@ def create_pipeline_zip(cluster_df, consensus_df, df_purity_scores) -> str:
         consensus_csv = consensus_df.to_csv()
         zip_file.writestr("consensus_sequences.csv", consensus_csv)
 
+        # 3. Add Purity Scores CSV from DataFrame
         df_purity_csv = df_purity_scores.to_csv(index=False)
         zip_file.writestr("df_purity_scores.csv", df_purity_csv)
 
-        # 3. Add Pipeline Log File
-        # zip_file.writestr("execution_log.txt", log_text)
+        # 4. Add Matplotlib Heatmap PNGs directly from memory buffers
+        if figures:
+            for cluster_id, fig in figures.items():
+                safe_id = _sanitize_zip_name(cluster_id)
+                buf = io.BytesIO()
+                try:
+                    fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight")
+                    buf.seek(0)
+                    zip_file.writestr(
+                        f"heatmaps/heatmap_cluster_{safe_id}.png",
+                        buf.getvalue(),
+                    )
+                finally:
+                    buf.close()
+                    plt.close(fig)
 
-        # 4. (Optional) Add existing disk files, e.g., a README or summary figure
-        # zip_file.write(filename="/path/to/summary.png", arcname="summary_plot.png")
+        # 5. Add run logs if provided
+        if logs is not None:
+            log_text = "\n".join(logs) + ("\n" if logs else "")
+            zip_file.writestr("logs/pipeline_run.log", log_text.encode("utf-8"))
 
     return zip_filename
+
+    # 3. Add Pipeline Log File
+    # zip_file.writestr("execution_log.txt", log_text)
+
+    # 4. (Optional) Add existing disk files, e.g., a README or summary figure
+    # zip_file.write(filename="/path/to/summary.png", arcname="summary_plot.png")
 
 
 def cleanup_file(file_path: str):
@@ -146,6 +233,117 @@ async def login_for_access_token(form_data: OAuth2PasswordRequestForm = Depends(
     return {"access_token": access_token, "token_type": "bearer"}
 
 
+# @app.post("/api/consensus")
+# async def run_consensus_analysis(
+#     metadata_file: UploadFile = File(...),
+#     counts_file: UploadFile = File(...),
+#     genotype_file: UploadFile = File(...),
+#     threshold: float = Form(0.85),
+#     clustering_method: str = Form("ward"),
+#     min_cluster_size: int = Form(3),
+#     crop_name: str = Form("Wheat"),
+#     pca_marker_percentage: float = Form(90.0),
+#     metadata_filters: Optional[str] = Form(None),
+# ):
+#     current_user: str = Depends(get_current_user)
+#     log_queue = asyncio.Queue()
+
+#     async def event_generator():
+#         # 1. Attach the custom log handler for this specific request
+#         handler = QueueLogHandler(log_queue)
+#         formatter = logging.Formatter("%(levelname)s: %(message)s")
+#         handler.setFormatter(formatter)
+
+#         # Attach to root or specific module logger so internal logging statements are captured
+#         target_logger = logging.getLogger()
+#         target_logger.addHandler(handler)
+#         target_logger.setLevel(logging.INFO)
+
+#         async def analysis_task():
+#             try:
+#                 target_logger.info("Reading uploaded files asynchronously...")
+#                 target_logger.info(f"Metadata Filter: {metadata_filters}")
+#                 filters = format_metadata_filters(json.loads(metadata_filters))
+#                 target_logger.info(f"Formatted Metadata Filter: {filters}")
+#                 target_logger.info(f"pca_perc: {pca_marker_percentage}")
+#                 contents_metadata = await metadata_file.read()
+#                 contents_counts = await counts_file.read()
+#                 contents_genotype = await genotype_file.read()
+#                 pca_markers_to_keep = pca_marker_percentage / 100
+#                 target_logger.info(
+#                     f"Starting consensus generation for {crop_name} (min_cluster_size={min_cluster_size})..."
+#                 )
+
+#                 # 2. Run your synchronous bioinformatics pipeline in a background thread
+#                 graph_payload, result_df, consensus_df, df_purity_scores, heatmaps = (
+#                     await asyncio.to_thread(
+#                         vi_base.generate_consensus_sequences,
+#                         metadata_file=io.BytesIO(contents_metadata),
+#                         counts_file=io.BytesIO(contents_counts),
+#                         genotype_file=io.BytesIO(contents_genotype),
+#                         minimum_sample_size=min_cluster_size,
+#                         pca_marker_percentage=pca_markers_to_keep,
+#                         metaFilter=filters,
+#                     )
+#                 )
+
+#                 # 3. Save the output file for download
+#                 output_filename = "consensus_analysis_result.csv"
+
+#                 zip_filename = create_pipeline_zip(
+#                     result_df, consensus_df, df_purity_scores, heatmaps
+#                 )
+
+#                 target_logger.info("Pipeline execution successfully finished.")
+
+#                 return {
+#                     "status": "success",
+#                     "graphs": graph_payload,
+#                     "download_url": f"/api/download/{zip_filename}",
+#                     "parameters_used": {
+#                         "threshold": threshold,
+#                         "clustering_method": clustering_method,
+#                         "min_cluster_size": min_cluster_size,
+#                         "crop_name": crop_name,
+#                     },
+#                 }
+
+#             except Exception as e:
+#                 target_logger.error(f"Analysis failed: {str(e)}")
+#                 raise e
+#             finally:
+#                 # Clean up handler so logs don't persist across requests
+#                 target_logger.removeHandler(handler)
+
+#         # 5. Kick off the analysis task concurrently
+#         task = asyncio.create_task(analysis_task())
+
+#         # 6. Stream logs from the queue as they happen
+#         while not task.done() or not log_queue.empty():
+#             try:
+#                 log_msg = await asyncio.wait_for(log_queue.get(), timeout=0.1)
+#                 yield json.dumps({"type": "log", "message": log_msg}) + "\n"
+#             except asyncio.TimeoutError:
+#                 continue
+
+#         # 7. Yield the final result packet once the task finishes successfully
+#         try:
+#             result = await task  # Now correctly evaluates to a Python dictionary
+#             yield json.dumps(
+#                 {
+#                     "type": "result",
+#                     "status": result["status"],
+#                     "graphs": result["graphs"],
+#                     "download_url": result["download_url"],
+#                     "parameters_used": result["parameters_used"],
+#                 }
+#             ) + "\n"
+#         except Exception:
+#             yield json.dumps({"type": "result", "status": "failure"}) + "\n"
+
+#     return StreamingResponse(event_generator(), media_type="application/x-ndjson")
+
+
 @app.post("/api/consensus")
 async def run_consensus_analysis(
     metadata_file: UploadFile = File(...),
@@ -157,102 +355,100 @@ async def run_consensus_analysis(
     crop_name: str = Form("Wheat"),
     pca_marker_percentage: float = Form(90.0),
     metadata_filters: Optional[str] = Form(None),
+    current_user: str = Depends(get_current_user),
 ):
-    current_user: str = Depends(get_current_user)
-    log_queue = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+    log_queue: asyncio.Queue[str] = asyncio.Queue()
+    run_logs: list[str] = []
+
+    def push_log(msg: str) -> None:
+        run_logs.append(msg)
+        loop.call_soon_threadsafe(log_queue.put_nowait, msg)
+
+    class RecordingQueueHandler(QueueLogHandler):
+        def emit(self, record: logging.LogRecord) -> None:
+            try:
+                msg = self.format(record)
+                push_log(msg)
+            except Exception:
+                self.handleError(record)
 
     async def event_generator():
-        # 1. Attach the custom log handler for this specific request
-        handler = QueueLogHandler(log_queue)
-        formatter = logging.Formatter("%(levelname)s: %(message)s")
+        handler = RecordingQueueHandler(log_queue)
+        formatter = logging.Formatter("%(asctime)s - %(levelname)s: %(message)s")
         handler.setFormatter(formatter)
 
-        # Attach to root or specific module logger so internal logging statements are captured
         target_logger = logging.getLogger()
+        previous_level = target_logger.level
         target_logger.addHandler(handler)
-        target_logger.setLevel(logging.INFO)
+        if target_logger.level == logging.NOTSET or target_logger.level > logging.INFO:
+            target_logger.setLevel(logging.INFO)
 
         async def analysis_task():
-            try:
-                target_logger.info("Reading uploaded files asynchronously...")
-                target_logger.info(f"Metadata Filter: {metadata_filters}")
-                filters = format_metadata_filters(json.loads(metadata_filters))
-                target_logger.info(f"Formatted Metadata Filter: {filters}")
-                target_logger.info(f"pca_perc: {pca_marker_percentage}")
-                contents_metadata = await metadata_file.read()
-                contents_counts = await counts_file.read()
-                contents_genotype = await genotype_file.read()
-                pca_markers_to_keep = pca_marker_percentage / 100
-                target_logger.info(
-                    f"Starting consensus generation for {crop_name} (min_cluster_size={min_cluster_size})..."
+            push_log("INFO: Starting consensus analysis task...")
+
+            filters = None
+            if metadata_filters:
+                raw_filters = json.loads(metadata_filters)
+                filters = format_metadata_filters(raw_filters)
+
+            contents_metadata = await metadata_file.read()
+            contents_counts = await counts_file.read()
+            contents_genotype = await genotype_file.read()
+            pca_markers_to_keep = pca_marker_percentage / 100.0
+
+            push_log(
+                f"INFO: Running pipeline for {crop_name} (min_cluster_size={min_cluster_size})..."
+            )
+
+            graph_payload, result_df, consensus_df, df_purity_scores, heatmaps = (
+                await asyncio.to_thread(
+                    vi_base.generate_consensus_sequences,
+                    metadata_file=io.BytesIO(contents_metadata),
+                    counts_file=io.BytesIO(contents_counts),
+                    genotype_file=io.BytesIO(contents_genotype),
+                    minimum_sample_size=min_cluster_size,
+                    pca_marker_percentage=pca_markers_to_keep,
+                    metaFilter=filters,
                 )
+            )
 
-                # 2. Run your synchronous bioinformatics pipeline in a background thread
-                graph_payload, result_df, consensus_df, df_purity_scores = (
-                    await asyncio.to_thread(
-                        vi_base.generate_consensus_sequences,
-                        metadata_file=io.BytesIO(contents_metadata),
-                        counts_file=io.BytesIO(contents_counts),
-                        genotype_file=io.BytesIO(contents_genotype),
-                        minimum_sample_size=min_cluster_size,
-                        pca_marker_percentage=pca_markers_to_keep,
-                        metaFilter=filters,
-                    )
-                )
+            push_log("INFO: Pipeline finished; building output zip...")
 
-                # 3. Save the output file for download
-                output_filename = "consensus_analysis_result.csv"
-                output_path = os.path.join(OUTPUT_DIR, output_filename)
+            zip_filename = await asyncio.to_thread(
+                create_pipeline_zip,
+                result_df,
+                consensus_df,
+                df_purity_scores,
+                heatmaps,
+                run_logs,
+            )
 
-                # result_df = pd.DataFrame(
-                #     {
-                #         "Sample_ID": ["S01", "S02", "S03"],
-                #         "Consensus_Score": [0.92, 0.88, 0.95],
-                #         "Cluster": [1, 2, 1],
-                #     }
-                # )
+            push_log("INFO: Pipeline execution successfully finished.")
 
-                zip_filename = create_pipeline_zip(
-                    result_df, consensus_df, df_purity_scores
-                )
+            return {
+                "status": "success",
+                "graphs": graph_payload,
+                "download_url": f"/api/download/{zip_filename}",
+                "parameters_used": {
+                    "threshold": threshold,
+                    "clustering_method": clustering_method,
+                    "min_cluster_size": min_cluster_size,
+                    "crop_name": crop_name,
+                },
+            }
 
-                # result_df.to_csv(output_path, index=False)
-
-                target_logger.info("Pipeline execution successfully finished.")
-
-                return {
-                    "status": "success",
-                    "graphs": graph_payload,
-                    "download_url": f"/api/download/{zip_filename}",
-                    "parameters_used": {
-                        "threshold": threshold,
-                        "clustering_method": clustering_method,
-                        "min_cluster_size": min_cluster_size,
-                        "crop_name": crop_name,
-                    },
-                }
-
-            except Exception as e:
-                target_logger.error(f"Analysis failed: {str(e)}")
-                raise e
-            finally:
-                # Clean up handler so logs don't persist across requests
-                target_logger.removeHandler(handler)
-
-        # 5. Kick off the analysis task concurrently
         task = asyncio.create_task(analysis_task())
 
-        # 6. Stream logs from the queue as they happen
-        while not task.done() or not log_queue.empty():
-            try:
-                log_msg = await asyncio.wait_for(log_queue.get(), timeout=0.1)
-                yield json.dumps({"type": "log", "message": log_msg}) + "\n"
-            except asyncio.TimeoutError:
-                continue
-
-        # 7. Yield the final result packet once the task finishes successfully
         try:
-            result = await task  # Now correctly evaluates to a Python dictionary
+            while not task.done() or not log_queue.empty():
+                try:
+                    log_msg = await asyncio.wait_for(log_queue.get(), timeout=0.1)
+                    yield json.dumps({"type": "log", "message": log_msg}) + "\n"
+                except asyncio.TimeoutError:
+                    continue
+
+            result = await task
             yield json.dumps(
                 {
                     "type": "result",
@@ -262,10 +458,22 @@ async def run_consensus_analysis(
                     "parameters_used": result["parameters_used"],
                 }
             ) + "\n"
-        except Exception:
-            yield json.dumps({"type": "result", "status": "failure"}) + "\n"
+        except Exception as e:
+            err_msg = f"ERROR: Analysis failed: {str(e)}"
+            run_logs.append(err_msg)
+            yield json.dumps({"type": "log", "message": err_msg}) + "\n"
+            yield json.dumps(
+                {"type": "result", "status": "failure", "error": str(e)}
+            ) + "\n"
+        finally:
+            target_logger.removeHandler(handler)
+            target_logger.setLevel(previous_level)
 
-    return StreamingResponse(event_generator(), media_type="application/x-ndjson")
+    return StreamingResponse(
+        event_generator(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.get("/api/download/{filename}")

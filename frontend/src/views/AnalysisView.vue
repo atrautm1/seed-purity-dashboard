@@ -1,5 +1,5 @@
 <template>
-  <div class="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+  <div class="w-full px-3 sm:px-6 lg:px-8 py-4 space-y-6">
     <div>
       <h2 class="text-2xl font-bold text-stone-900">
         Purity Calculation and Analysis
@@ -259,16 +259,6 @@
             }}
           </span>
         </div>
-
-        <!-- Download button (Only shows if successful and download URL exists) -->
-        <!-- <a 
-      v-if="output.download_url && output.status === 'success'" 
-      v-bind:href="output.download_url" 
-      download 
-      class="text-xs bg-amber-600 hover:bg-amber-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors"
-    >
-      Download CSV
-    </a> -->
         <a
           v-if="output.download_url && output.status === 'success'"
           v-bind:href="downloaded ? null : output.download_url"
@@ -393,40 +383,7 @@
             </label>
           </div>
         </div>
-        <!-- <div
-          v-for="col in detectedCategoricalCols"
-          :key="col"
-          class="space-y-1 pt-3 border-t border-stone-100"
-        >
-          <div class="flex justify-between items-center">
-            <label
-              class="block text-xs font-bold text-stone-700 uppercase tracking-wide"
-            >
-              {{ col }}
-            </label>
-            <span class="text-[10px] text-stone-400">
-              ({{ (activeFilters[col] || []).length }}/{{
-                filterOptionsMap[col]?.length || 0
-              }})
-            </span>
-          </div>
 
-          <div class="max-h-28 overflow-y-auto space-y-1 pr-1 text-xs">
-            <label
-              v-for="val in filterOptionsMap[col]"
-              :key="val"
-              class="flex items-center space-x-2 cursor-pointer hover:bg-stone-50 p-1 rounded"
-            >
-              <input
-                type="checkbox"
-                :value="val"
-                v-model="activeFilters[col]"
-                class="rounded border-stone-300 text-amber-600 focus:ring-amber-500"
-              />
-              <span class="text-stone-600 truncate">{{ val }}</span>
-            </label>
-          </div>
-        </div> -->
         <!-- Dynamic Category Filters -->
         <div>
           <label class="block text-xs font-semibold text-stone-600 mb-1"
@@ -439,21 +396,6 @@
             <option value="outliers">Outliers Only</option>
             <option value="all">All Points</option>
             <option :value="false">None</option>
-          </select>
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-stone-600 mb-1"
-            >Color Palette</label
-          >
-          <select
-            v-model="selectedPalette"
-            class="w-full border border-stone-300 rounded-lg p-2 text-xs"
-          >
-            <option value="G10">Tableau / G10</option>
-            <option value="Flatly">Flatly Theme Match</option>
-            <option value="D3">D3 Corporate</option>
-            <option value="Set2">Set2 (Soft)</option>
           </select>
         </div>
       </div>
@@ -521,46 +463,78 @@
           <h3 class="text-xs font-bold text-stone-700 mb-3">
             Aggregated Metrics
           </h3>
+          <button
+            v-if="sorting.length"
+            type="button"
+            @click="table.resetSorting()"
+            class="text-[11px] font-medium text-amber-700 hover:text-amber-800 underline cursor-pointer"
+          >
+            Reset sort
+          </button>
           <table class="w-full text-left text-xs border-collapse">
             <thead>
-              <tr class="bg-stone-800 text-white">
-                <th class="p-2 border">{{ xAxisCol }}</th>
-                <th class="p-2 border">{{ colorCol }}</th>
-                <th class="p-2 border text-center">Count</th>
-                <th class="p-2 border text-center">Mean Purity</th>
-                <th class="p-2 border text-center">Std Dev</th>
-                <th class="p-2 border text-center">% Class A</th>
-                <th class="p-2 border text-center">% Class B</th>
-                <th class="p-2 border text-center">% Class C</th>
-                <th class="p-2 border text-center">% Class D</th>
+              <tr
+                v-for="headerGroup in table.getHeaderGroups()"
+                :key="headerGroup.id"
+                class="bg-stone-800 text-white"
+              >
+                <th
+                  v-for="header in headerGroup.headers"
+                  :key="header.id"
+                  @click="header.column.getToggleSortingHandler()?.($event)"
+                  class="p-2 border select-none cursor-pointer hover:bg-stone-700"
+                  :class="
+                    ['xVal', 'colorVal'].includes(header.column.id)
+                      ? 'text-left'
+                      : 'text-center'
+                  "
+                >
+                  <div class="inline-flex items-center gap-1">
+                    <FlexRender
+                      :render="header.column.columnDef.header"
+                      :props="header.getContext()"
+                    />
+                    <span v-if="header.column.getIsSorted() === 'asc'"
+                      >&uarr;</span
+                    >
+                    <span v-else-if="header.column.getIsSorted() === 'desc'"
+                      >&darr;</span
+                    >
+                  </div>
+                </th>
               </tr>
             </thead>
             <tbody>
               <tr
-                v-for="(row, idx) in summaryTableData"
-                :key="idx"
+                v-for="(row, idx) in table.getRowModel().rows"
+                :key="row.id"
                 :class="idx % 2 === 1 ? 'bg-stone-50' : 'bg-white'"
               >
-                <td class="p-2 border font-medium">{{ row.xVal }}</td>
-                <td class="p-2 border">{{ row.colorVal }}</td>
-                <td class="p-2 border text-center">{{ row.count }}</td>
-                <td class="p-2 border text-center">
-                  {{ row.mean.toFixed(2) }}%
-                </td>
-                <td class="p-2 border text-center">
-                  {{ row.stdDev.toFixed(2) }}
-                </td>
-                <td class="p-2 border text-center text-green-600 font-medium">
-                  {{ row.pctA.toFixed(1) }}%
-                </td>
-                <td class="p-2 border text-center text-yellow-600 font-medium">
-                  {{ row.pctB.toFixed(1) }}%
-                </td>
-                <td class="p-2 border text-center text-orange-600 font-medium">
-                  {{ row.pctC.toFixed(1) }}%
-                </td>
-                <td class="p-2 border text-center text-red-600 font-medium">
-                  {{ row.pctD.toFixed(1) }}%
+                <td
+                  v-for="cell in row.getAllCells()"
+                  :key="cell.id"
+                  class="p-2 border"
+                  :class="[
+                    cell.column.id === 'xVal' ? 'font-medium' : '',
+                    ['xVal', 'colorVal'].includes(cell.column.id)
+                      ? 'text-left'
+                      : 'text-center',
+                    cell.column.id === 'pctA'
+                      ? 'text-green-600 font-medium'
+                      : '',
+                    cell.column.id === 'pctB'
+                      ? 'text-yellow-600 font-medium'
+                      : '',
+                    cell.column.id === 'pctC'
+                      ? 'text-orange-600 font-medium'
+                      : '',
+                    cell.column.id === 'pctD' ? 'text-red-600 font-medium' : '',
+                  ]"
+                >
+                  <FlexRender
+                    :render="cell.column.columnDef.cell"
+                    :props="cell.getContext()"
+                  />
                 </td>
               </tr>
             </tbody>
@@ -576,6 +550,13 @@ import { ref, computed, watch, nextTick, onMounted } from "vue";
 import Plotly from "plotly.js-dist-min";
 import { apiFetch } from "@/utils/api";
 import Papa from "papaparse";
+import {
+  FlexRender,
+  createSortedRowModel,
+  rowSortingFeature,
+  tableFeatures,
+  useTable,
+} from "@tanstack/vue-table";
 
 const availableColumns = ref([]);
 const detectedCategoricalCols = ref(["Assigned Reference Variety", "Variety"]);
@@ -586,6 +567,11 @@ const activeTab = ref("plots");
 const requiredColumns = ["DArT Sample ID", "Variety"];
 const fileError = ref(null);
 const downloaded = ref(false);
+const sorting = ref([]);
+const features = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+});
 
 const form = ref({
   metadataFile: null,
@@ -597,20 +583,6 @@ const form = ref({
 // Configurable Dropdown Selections
 const pointsMode = ref("outliers");
 const selectedPalette = ref("G10");
-
-// const categoricalCols = [
-//   "Assigned Cluster",
-//   "Best Consensus ID",
-//   "Reference",
-//   "Seed Class",
-//   "Sample Type",
-//   "Prediction Type",
-//   "Study",
-//   "Year",
-//   "Tissue",
-//   "Provider",
-//   "Product Type",
-// ];
 
 // Palettes Configuration
 const PALETTES = {
@@ -634,107 +606,6 @@ const purityColorsMap = {
 const activeFilters = ref({});
 const xAxisCol = ref("Variety");
 const colorCol = ref("Assigned Reference Variety");
-
-// --- Populate Filter Options AND Default All to Selected ---
-// watch(
-//   rawDataset,
-//   (newData) => {
-//     if (!newData || newData.length === 0) {
-//       filterOptionsMap.value = {};
-//       activeFilters.value = {};
-//       return;
-//     }
-//     const optionsMap = {};
-//     const defaultFilters = {};
-
-//     detectedCategoricalCols.value.forEach((col) => {
-//       const uniqueVals = [
-//         ...new Set(
-//           newData
-//             .map((d) => d[col])
-//             .filter((v) => v !== undefined && v !== null && v !== ""),
-//         ),
-//       ].sort();
-
-//       optionsMap[col] = uniqueVals;
-
-//       // CRITICAL: Initialize activeFilters with a copy of ALL unique values so they start checked
-//       defaultFilters[col] = [...uniqueVals];
-//     });
-
-//     filterOptionsMap.value = optionsMap;
-//     activeFilters.value = defaultFilters;
-//   },
-//   { immediate: true },
-// );
-
-// --- 1. Stable Filter Options (Shows all unique values per column so items never vanish) ---
-// const filterOptionsMap = computed(() => {
-//   if (!rawDataset.value.length) return {};
-
-//   const optionsMap = {};
-//   detectedCategoricalCols.value.forEach((col) => {
-//     const uniqueVals = [
-//       ...new Set(
-//         rawDataset.value
-//           .map((d) => d[col])
-//           .filter((v) => v !== undefined && v !== null && v !== "")
-//           .map(String),
-//       ),
-//     ];
-//     optionsMap[col] = uniqueVals.sort();
-//   });
-//   return optionsMap;
-// });
-
-// // --- 2. Reactive Dataset Filtering (Powers your graphs and summary tables) ---
-// const filteredDataset = computed(() => {
-//   if (!rawDataset.value.length) return [];
-
-//   return rawDataset.value.filter((d) => {
-//     for (const col of detectedCategoricalCols.value) {
-//       const allowedValues = activeFilters.value[col];
-//       // If the filter for this column exists and has items selected
-//       if (allowedValues && allowedValues.length > 0) {
-//         const val =
-//           d[col] !== undefined && d[col] !== null ? String(d[col]) : "N/A";
-//         if (!allowedValues.includes(val) && !allowedValues.includes(d[col])) {
-//           return false;
-//         }
-//       }
-//     }
-//     return true;
-//   });
-// });
-
-// --- 3. Initialize All Checkboxes as Checked by Default on Load ---
-// watch(
-//   rawDataset,
-//   (newData) => {
-//     if (!newData || newData.length === 0) {
-//       activeFilters.value = {};
-//       return;
-//     }
-//     const defaultFilters = {};
-
-//     detectedCategoricalCols.value.forEach((col) => {
-//       const uniqueVals = [
-//         ...new Set(
-//           newData
-//             .map((d) => d[col])
-//             .filter((v) => v !== undefined && v !== null && v !== "")
-//             .map(String),
-//         ),
-//       ].sort();
-
-//       // Ensure all checkboxes start checked
-//       defaultFilters[col] = [...uniqueVals];
-//     });
-
-//     activeFilters.value = defaultFilters;
-//   },
-//   { immediate: true },
-// );
 
 const BLANK = "(blank)";
 const cellVal = (row, col) => {
@@ -869,41 +740,72 @@ const summaryTableData = computed(() => {
   });
 });
 
-// --- Active Dataset Filtering Logic ---
-// const filteredDataset = computed(() => {
-//   if (!rawDataset.value.length) return [];
+const columns = computed(() => [
+  {
+    accessorKey: "xVal",
+    header: () => xAxisCol.value,
+  },
+  {
+    accessorKey: "colorVal",
+    header: () => colorCol.value,
+  },
+  {
+    accessorKey: "count",
+    header: () => "Count",
+  },
+  {
+    accessorKey: "mean",
+    header: () => "Mean Purity",
+    cell: (info) => `${Number(info.getValue()).toFixed(2)}%`,
+  },
+  {
+    accessorKey: "stdDev",
+    header: () => "Std Dev",
+    cell: (info) => Number(info.getValue()).toFixed(2),
+  },
+  {
+    accessorKey: "pctA",
+    header: () => "% Class A",
+    cell: (info) => `${Number(info.getValue()).toFixed(1)}%`,
+  },
+  {
+    accessorKey: "pctB",
+    header: () => "% Class B",
+    cell: (info) => `${Number(info.getValue()).toFixed(1)}%`,
+  },
+  {
+    accessorKey: "pctC",
+    header: () => "% Class C",
+    cell: (info) => `${Number(info.getValue()).toFixed(1)}%`,
+  },
+  {
+    accessorKey: "pctD",
+    header: () => "% Class D",
+    cell: (info) => `${Number(info.getValue()).toFixed(1)}%`,
+  },
+]);
 
-//   return rawDataset.value.filter((d) => {
-//     for (const col of detectedCategoricalCols.value) {
-//       const allowedValues = activeFilters.value[col];
-//       if (allowedValues && allowedValues.length > 0) {
-//         const val =
-//           d[col] !== undefined && d[col] !== null ? String(d[col]) : "N/A";
-//         if (!allowedValues.includes(val) && !allowedValues.includes(d[col])) {
-//           return false;
-//         }
-//       }
-//     }
-//     return true;
-//   });
-// });
+const table = useTable({
+  features,
+  get data() {
+    return summaryTableData.value;
+  },
+  get columns() {
+    return columns.value;
+  },
+  state: {
+    get sorting() {
+      return sorting.value;
+    },
+  },
+  onSortingChange: (updater) => {
+    sorting.value =
+      typeof updater === "function" ? updater(sorting.value) : updater;
+  },
+});
 
 // --- Updated Plotly Chart Rendering Logic (Using filteredDataset) ---
 const renderCharts = async () => {
-  // if (!filteredDataset.value || filteredDataset.value.length === 0) {
-  //   console.warn("renderCharts aborted: filteredDataset is empty.");
-  //   return;
-  // }
-
-  // await nextTick();
-
-  // const boxEl = document.getElementById("box-plot-graph");
-  // if (!boxEl) {
-  //   console.warn(
-  //     "renderCharts aborted: DOM element #box-plot-graph not found.",
-  //   );
-  //   return;
-  // }
   await nextTick();
   if (!filteredDataset.value.length) {
     GRAPH_IDS.forEach((id) => {
@@ -943,6 +845,8 @@ const renderCharts = async () => {
       title: { text: `Purity Index by ${xAxisCol.value}` },
       boxmode: "group",
       margin: { l: 30, r: 20, t: 40, b: 30 },
+      xaxis: { automargin: true },
+      yaxis: { automargin: true },
       template: "plotly_white",
     },
     { responsive: true },
@@ -981,8 +885,8 @@ const renderCharts = async () => {
     {
       title: { text: `Sample Volume vs. Purity by ${xAxisCol.value}` },
       template: "plotly_white",
-      xaxis: { title: { text: "% of Samples ≥ 90% Purity" } },
-      yaxis: { title: { text: "Total Sample Count" } },
+      xaxis: { title: { text: "% of Samples ≥ 90% Purity" }, automargin: true },
+      yaxis: { title: { text: "Total Sample Count" }, automargin: true },
       margin: { l: 30, r: 20, t: 40, b: 30 },
     },
     { responsive: true },
@@ -1009,7 +913,12 @@ const renderCharts = async () => {
     {
       title: { text: "Purity Control Chart (Quality Bands)" },
       template: "plotly_white",
-      yaxis: { range: [0, 105], title: { text: "Purity Index (%)" } },
+      yaxis: {
+        range: [0, 105],
+        title: { text: "Purity Index (%)" },
+        automargin: true,
+      },
+      xaxis: { automargin: true },
       margin: { l: 30, r: 30, t: 40, b: 30 },
     },
     { responsive: true },
@@ -1102,21 +1011,6 @@ function selectColumn(col) {
   availableColumns.value = availableColumns.value.filter((c) => c !== col);
   form.value.selectedMetadataColumns.push(col);
 }
-
-// function areAllSelected(col) {
-//   const options = filterOptionsMap[col] || [];
-//   const selected = activeFilters[col] || [];
-//   return options.length > 0 && selected.length === options.length;
-// }
-
-// function toggleAllForCol(col) {
-//   const options = filterOptionsMap[col] || [];
-//   if (areAllSelected(col)) {
-//     activeFilters[col] = [];
-//   } else {
-//     activeFilters[col] = [...options];
-//   }
-// }
 
 async function runPurityPipeline() {
   if (
@@ -1218,17 +1112,6 @@ async function runPurityPipeline() {
   }
 }
 
-// // Watchers for general configs and tab switches
-// watch(
-//   [filteredDataset, xAxisCol, colorCol, pointsMode, selectedPalette, activeTab],
-//   async () => {
-//     if (filteredDataset.value.length > 0 && activeTab.value === "plots") {
-//       await nextTick();
-//       renderCharts();
-//     }
-//   },
-// );
-
 // Deep watch for active checkboxes / filter changes
 watch(
   activeFilters,
@@ -1240,16 +1123,4 @@ watch(
   },
   { deep: true },
 );
-
-// watch(
-//   [detectedCategoricalCols, filterOptionsMap],
-//   ([cols = [], optionsMap = {}]) => {
-//     for (const col of cols) {
-//       if (!Array.isArray(activeFilters[col])) {
-//         activeFilters[col] = [...(optionsMap[col] || [])];
-//       }
-//     }
-//   },
-//   { immediate: true, deep: true },
-// );
 </script>

@@ -1,6 +1,6 @@
 <template>
   <!-- <div class="space-y-6"> -->
-  <div class="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+  <div class="w-full px-3 sm:px-6 lg:px-8 py-4 space-y-6">
     <div>
       <h2 class="text-2xl font-bold text-stone-900">
         Consensus Sequence Generator
@@ -256,9 +256,6 @@
               </div>
             </div>
           </div>
-          <!-- <div v-else class="text-xs text-stone-400 italic">
-        Upload a metadata file above to unlock dynamic column filtering options.
-      </div> -->
         </div>
       </div>
       <!-- Execution Button -->
@@ -368,22 +365,6 @@
         </a>
       </div>
 
-      <!-- SECTION 1: Graphs / Visualizations -->
-      <!-- <div class="bg-white border border-stone-200 rounded-lg p-4 shadow-sm space-y-2">
-        <h4 class="text-xs font-semibold text-stone-700 uppercase tracking-wider">Visualizations</h4>
-        
-        <div class="w-full h-80 bg-stone-50 rounded border border-stone-200 p-2">
-          <PlotlyChart 
-            v-if="output.graph" 
-            :data="output.graph.data" 
-            :layout="output.graph.layout" 
-          />
-          <span v-else class="text-stone-400 text-xs flex items-center justify-center h-full">
-            No graph data available
-          </span>
-        </div>
-      </div> -->
-
       <div
         class="bg-white border border-stone-200 rounded-lg p-4 shadow-sm space-y-4"
       >
@@ -450,8 +431,10 @@ import PlotlyChart from "@/components/PlotlyChart.vue";
 import Papa from "papaparse";
 const loading = ref(false);
 const output = ref(null);
+// output.value = { logs: "" };
 const activeGraphTab = ref(0);
 const downloaded = ref(false);
+const requiredColumns = ["DArT Sample ID", "Reference"];
 
 // Triggered when the user clicks the download link
 const handleDownload = () => {
@@ -507,9 +490,28 @@ const onFilterColumnChange = (filterItem) => {
 };
 
 const handleMetadataUpload = (event) => {
-  const file = event.target.files[0];
+  const file = event.target.files?.[0];
   if (!file) return;
-  form.value.metadataFile = file;
+
+  if (typeof fileError !== "undefined") {
+    fileError.value = null;
+  }
+
+  const resetMetadataState = () => {
+    form.value.metadataFile = null;
+    form.value.availableColumns = [];
+    form.value._parsedMetadataRows = [];
+    form.value.filters = [];
+    if (typeof availableColumns !== "undefined") {
+      availableColumns.value = [];
+    }
+    if (form.value.selectedMetadataColumns !== undefined) {
+      form.value.selectedMetadataColumns = [];
+    }
+    if (event.target) {
+      event.target.value = "";
+    }
+  };
 
   // Use Papa Parse to robustly handle headers, quotes, and delimiters
   Papa.parse(file, {
@@ -518,21 +520,63 @@ const handleMetadataUpload = (event) => {
     dynamicTyping: false, // Keeps metadata as strings (crucial for exact category matching)
     transformHeader: (header) => header.trim(), // Trims whitespace from column titles
     complete: (results) => {
-      if (results.data && results.data.length > 0) {
-        // Extract unique column headers safely
-        form.value.availableColumns =
-          results.meta.fields || Object.keys(results.data[0]);
+      const fields =
+        results.meta.fields ||
+        (results.data && results.data.length > 0
+          ? Object.keys(results.data[0])
+          : []);
 
-        // Store the parsed row objects for dynamic multi-column filtering
-        form.value._parsedMetadataRows = results.data;
+      const missingColumns = (requiredColumns || []).filter(
+        (reqCol) => !fields.includes(reqCol),
+      );
 
-        // Reset any existing filters when a new file is uploaded
-        form.value.filters = [];
+      if (missingColumns.length > 0) {
+        const message = `The uploaded CSV is missing required (case-sensitive) columns: ${missingColumns.join(", ")}.`;
+        if (typeof fileError !== "undefined") {
+          fileError.value = message;
+        } else {
+          alert(message);
+        }
+        resetMetadataState();
+        return;
+      }
+
+      if (!results.data || results.data.length === 0) {
+        const message = "The uploaded metadata file contains no data rows.";
+        if (typeof fileError !== "undefined") {
+          fileError.value = message;
+        } else {
+          alert(message);
+        }
+        resetMetadataState();
+        return;
+      }
+
+      // Validation passed: save file and parsed metadata
+      form.value.metadataFile = file;
+      form.value.availableColumns = fields;
+      form.value._parsedMetadataRows = results.data;
+      form.value.filters = [];
+
+      if (typeof availableColumns !== "undefined") {
+        availableColumns.value = fields.filter(
+          (col) => !(requiredColumns || []).includes(col),
+        );
+      }
+      if (form.value.selectedMetadataColumns !== undefined) {
+        form.value.selectedMetadataColumns = [...(requiredColumns || [])];
       }
     },
     error: (error) => {
       console.error("Failed to parse metadata file:", error);
-      alert("Error parsing CSV/TSV file. Please check file formatting.");
+      const message =
+        "Failed to parse CSV/TSV file. Please check file formatting.";
+      if (typeof fileError !== "undefined") {
+        fileError.value = message;
+      } else {
+        alert(message);
+      }
+      resetMetadataState();
     },
   });
 };
@@ -558,7 +602,36 @@ const onColumnChange = () => {
 function handleFileUpload(event, fileKey) {
   const file = event.target.files[0];
   if (file) {
-    if (fileKey === "metadata") form.value.metadataFile = file;
+    if (fileKey === "metadata") {
+      fileError.value = null;
+
+      Papa.parse(file, {
+        header: true,
+        preview: 1,
+        complete: (results) => {
+          const fields = results.meta.fields || [];
+          const missingColumns = requiredColumns.filter(
+            (reqCol) => !fields.includes(reqCol),
+          );
+
+          if (missingColumns.length > 0) {
+            fileError.value = `The uploaded CSV is missing required columns.`;
+            form.value.metadataFile = null;
+            availableColumns.value = [];
+            form.value.selectedMetadataColumns = [];
+            event.target.value = "";
+            return;
+          }
+
+          form.value.metadataFile = file;
+        },
+        error: (error) => {
+          fileError.value =
+            "Failed to parse CSV file. Please check the format.";
+          console.error("Papa Parse error:", error);
+        },
+      });
+    }
     if (fileKey === "counts") form.value.countsFile = file;
     if (fileKey === "genotype") form.value.genotypeFile = file;
   }
@@ -566,6 +639,7 @@ function handleFileUpload(event, fileKey) {
 
 async function runConsensusPipeline() {
   downloaded.value = false; // Reset state for the new run
+  output.value = { logs: "" };
 
   // Guard clause to ensure files exist before triggering upload pipeline
   if (
@@ -589,13 +663,6 @@ async function runConsensusPipeline() {
   };
 
   try {
-    // const formData = new FormData()
-    // formData.append('crop_name', form.value.cropName)
-    // formData.append('min_cluster_size', form.value.minClusterSize || 3)
-    // formData.append('metadata_file', form.value.metadataFile)
-    // formData.append('counts_file', form.value.countsFile)
-    // formData.append('genotype_file', form.value.genotypeFile)
-
     const formData = new FormData();
     formData.append("crop_name", form.value.cropName);
     formData.append("min_cluster_size", form.value.minClusterSize || 3);
@@ -648,7 +715,7 @@ async function runConsensusPipeline() {
           const packet = JSON.parse(line);
 
           if (packet.type === "log") {
-            output.value.logs += packet.message;
+            output.value.logs += `${packet.message}\n`;
           } else if (packet.type === "result") {
             output.value.status = packet.status;
             output.value.graphs = packet.graphs;
