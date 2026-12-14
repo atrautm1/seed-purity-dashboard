@@ -13,7 +13,7 @@
       <div class="flex items-center space-x-4 text-[11px] text-stone-400">
         <span>v1.1.0</span>
         <span>&bull;</span>
-        <span>Secure Local Environment</span>
+        <span>Cloud Environment</span>
       </div>
     </div>
   </footer>
