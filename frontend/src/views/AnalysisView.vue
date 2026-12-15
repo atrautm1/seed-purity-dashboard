@@ -838,7 +838,7 @@ const renderCharts = async () => {
       marker: { color: colorMap[cat] },
     };
   });
-  Plotly.newPlot(
+  Plotly.react(
     "box-plot-graph",
     boxTraces,
     {
@@ -879,7 +879,7 @@ const renderCharts = async () => {
     };
   });
 
-  Plotly.newPlot(
+  Plotly.react(
     "scatter-plot-graph",
     scatterTraces,
     {
@@ -907,7 +907,7 @@ const renderCharts = async () => {
     };
   });
 
-  Plotly.newPlot(
+  Plotly.react(
     "barnhart-graph",
     barnhartTraces,
     {
@@ -930,7 +930,7 @@ const renderCharts = async () => {
     if (d["Purity Class"]) pieCounts[d["Purity Class"]]++;
   });
 
-  Plotly.newPlot(
+  Plotly.react(
     "purity-pie-graph",
     [
       {
@@ -1112,15 +1112,22 @@ async function runPurityPipeline() {
   }
 }
 
-// Deep watch for active checkboxes / filter changes
 watch(
-  activeFilters,
-  async () => {
-    if (filteredDataset.value.length > 0 && activeTab.value === "plots") {
+  [activeFilters, xAxisCol, colorCol, pointsMode, selectedPalette, activeTab],
+  async ([, , , , , tab]) => {
+    if (tab === "plots") {
       await nextTick();
       renderCharts();
     }
   },
   { deep: true },
 );
+
+// watch(xAxisCol, (newVal, oldVal) => {
+//   console.log("xAxisCol watcher fired:", {
+//     oldVal,
+//     newVal,
+//     tab: activeTab.value,
+//   });
+// });
 </script>
