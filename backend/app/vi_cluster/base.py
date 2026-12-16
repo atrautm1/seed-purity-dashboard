@@ -1515,21 +1515,21 @@ def generate_consensus_sequences(
     # 5. Convert back to a DataFrame
     df_purity_scores = pd.DataFrame(purity_results)
 
-    logging.info("Creating Heatmaps")
-    heatmaps = build_consensus_heatmaps(
-        df_geno_t=df_geno_t,
-        consensus_matrix_t=consensus_matrix_t,
-        group_assignments=group_assignments,
-        sample_id_col=sample_id_col,
-        metadata_df=sampleMeta,
-    )
-    logging.info("Heatmaps Created")
+    # logging.info("Creating Heatmaps")
+    # heatmaps = build_consensus_heatmaps(
+    #     df_geno_t=df_geno_t,
+    #     consensus_matrix_t=consensus_matrix_t,
+    #     group_assignments=group_assignments,
+    #     sample_id_col=sample_id_col,
+    #     metadata_df=sampleMeta,
+    # )
+    # logging.info("Heatmaps Created")
     return (
         output_graphs,
         cluster_metrics,
         consensus_matrix_t,
         df_purity_scores,
-        heatmaps,
+        None,  # replace with heatmaps when ready..
     )
 
 
